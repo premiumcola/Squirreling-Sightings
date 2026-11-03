@@ -13,6 +13,7 @@ file finishes. Earlier versions installed them at import time, which
 leaked into every test_*.py loaded afterwards in the same session.
 """
 
+import importlib.machinery
 import sys
 import copy
 import types
@@ -62,6 +63,20 @@ _STUB_NAMES = [
     "app.event_logic",
 ]
 
+
+def _as_package_stub(name: str) -> None:
+    """Point a stub for a real app package at the package directory,
+    so `import <name>._sub` loads the real submodule file."""
+    parts = name.split(".")
+    pkg_dir = Path(__file__).parent.parent.joinpath(*parts)
+    if parts[0] != "app" or not pkg_dir.is_dir():
+        return
+    stub = sys.modules[name]
+    stub.__path__ = [str(pkg_dir)]
+    stub.__spec__ = importlib.machinery.ModuleSpec(name, None, is_package=True)
+    stub.__spec__.submodule_search_locations = [str(pkg_dir)]
+
+
 # Set inside the module-scope fixture; tests reference this module
 # attribute as ``server`` instead of holding a local copy.
 server = None
@@ -86,6 +101,11 @@ def _stub_sys_modules(tmp_path_factory):
     _MISSING = object()
     for name in _STUB_NAMES + ["app.server"]:
         _original[name] = sys.modules.get(name, _MISSING)
+    # Every app module first imported below binds to the stubs (a route
+    # module's `bp` becomes a MagicMock). Remembered so teardown can drop
+    # them — otherwise a later test that imports the cached module
+    # registers a mock blueprint and gets 404s, depending on test order.
+    _preloaded = set(sys.modules)
 
     for _pkg in ("cv2", "requests", "numpy"):
         sys.modules[_pkg] = _make_stub(_pkg)
@@ -141,6 +161,12 @@ def _stub_sys_modules(tmp_path_factory):
 
     for _m in ("app.discovery", "app.mqtt_service", "app.detectors", "app.event_logic"):
         sys.modules[_m] = _make_stub(_m)
+    # The routes import real submodules (app.detectors._describe,
+    # app.camera_runtime._recording, …); a stub without a package spec
+    # makes those imports fail unless an earlier test file had already
+    # cached them.
+    for _m in _STUB_NAMES:
+        _as_package_stub(_m)
 
     _mq_inst = MagicMock()
     sys.modules["app.mqtt_service"].MQTTService.return_value = _mq_inst
@@ -163,6 +189,14 @@ def _stub_sys_modules(tmp_path_factory):
     # stubs. Re-install original entries; drop anything that was
     # added by us (sentinel _MISSING).
     server = None
+    for name in [m for m in sys.modules if m not in _preloaded and m.split(".")[0] == "app"]:
+        mod = sys.modules.pop(name, None)
+        # `from app.routes import sichtungen` reads the attribute on the
+        # surviving parent package, not sys.modules — clear that too.
+        parent_name, _, child = name.rpartition(".")
+        parent = sys.modules.get(parent_name)
+        if parent is not None and getattr(parent, child, None) is mod:
+            delattr(parent, child)
     for name in _STUB_NAMES + ["app.server"]:
         orig = _original.get(name, _MISSING)
         if orig is _MISSING:

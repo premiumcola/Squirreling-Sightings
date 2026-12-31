@@ -37,7 +37,7 @@ from .maintenance import (  # noqa: E402
     _run_daily_quest_rollover_check,
     _run_hourly_quest_eval,
 )
-from .mqtt_service import MQTTService
+from .mqtt_service import refresh_mqtt_service
 from .settings_store import SettingsStore
 from .storage import EventStore
 from .telegram_bot import TelegramService
@@ -402,7 +402,7 @@ def _reload_telegram_service():
 def rebuild_services():
     global cfg, mqtt_service
     cfg = get_effective_config()
-    mqtt_service = MQTTService(cfg.get("mqtt", {}))
+    mqtt_service = refresh_mqtt_service(mqtt_service, cfg.get("mqtt", {}))
     app_state.mqtt_service = mqtt_service
     _reload_telegram_service()
     # WeatherService: same lifecycle pattern. Builds once per process; on

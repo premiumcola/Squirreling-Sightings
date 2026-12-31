@@ -57,10 +57,46 @@ class MQTTService:
                 if now - last >= _PUBLISH_WARN_INTERVAL_S:
                     self._publish_warn_ts[key] = now
                     log.warning(
-                        "MQTT publish %s failed: rc=%d (%s)",
+                        "[mqtt] publish %s failed: rc=%d (%s)",
                         topic,
                         rc,
                         mqtt.error_string(rc),
                     )
         except Exception as e:
             log.warning("[mqtt] publish failed: %s", e)
+
+    def close(self) -> None:
+        """Stop the network thread and drop the broker connection.
+
+        loop_stop() alone only ends the thread and leaves the socket
+        open; disconnect() first sends DISCONNECT and moves the client to
+        DISCONNECTING/DISCONNECTED, so the loop neither reconnects nor
+        keeps the connection, and loop_stop() joins within about one
+        select timeout (a connect attempt in flight can add up to paho's
+        5 s connect timeout)."""
+        client, self.client = self.client, None
+        self.enabled = False
+        if client is None:
+            return
+        try:
+            client.disconnect()
+            client.loop_stop()
+        except Exception as e:
+            log.warning("[mqtt] close failed: %s", e)
+
+
+def refresh_mqtt_service(current: MQTTService | None, cfg: dict) -> MQTTService:
+    """The service for `cfg` on a services rebuild.
+
+    rebuild_services() runs on every settings save, setup step, model
+    switch and nightly threshold run. Building a fresh MQTTService each
+    time left the previous client's network thread and broker
+    connection running for the life of the process. Unchanged config
+    keeps the live client; changed config closes it before the new one
+    connects."""
+    cfg = cfg or {}
+    if current is not None:
+        if current.cfg == cfg:
+            return current
+        current.close()
+    return MQTTService(cfg)

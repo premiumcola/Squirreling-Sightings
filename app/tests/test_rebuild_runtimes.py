@@ -169,7 +169,7 @@ def _stub_sys_modules(tmp_path_factory):
         _as_package_stub(_m)
 
     _mq_inst = MagicMock()
-    sys.modules["app.mqtt_service"].MQTTService.return_value = _mq_inst
+    sys.modules["app.mqtt_service"].refresh_mqtt_service.return_value = _mq_inst
 
     # Ensure D:\…\Squirreling-Sightings\app is on sys.path so `import app.server` resolves
     _pkg_root = str(Path(__file__).parent.parent)

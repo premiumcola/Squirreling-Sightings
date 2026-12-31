@@ -8,12 +8,13 @@ re-exports ``motion_events_between`` for its existing callers; new code
 imports from here directly.
 
 ``EventStore.list_events`` answers "everything for this camera, then
-filter": it ``rglob``s the whole camera folder and ``json.loads`` EVERY
-event file before ``start``/``end`` are applied. That is the right
-shape for the media browser, which really does want the newest N of
-everything, and the wrong shape for a bounded window somewhere in a
-multi-year tree — an episode window is a couple of hours; a library
-feed page is usually a day or two.
+filter": it walks the whole camera folder (minus day folders outside a
+``start``/``end``, see ``storage_paths.event_json_files``) and
+``json.loads`` every event file it meets. That is the right shape for
+the media browser, which really does want the newest N of everything,
+and the wrong shape for a bounded window somewhere in a multi-year
+tree — an episode window is a couple of hours; a library feed page is
+usually a day or two.
 
 The layout does the pruning for us. Events live at
 ``motion_detection/<cam>/<YYYY-MM-DD>/<event_id>.json`` (see
@@ -40,24 +41,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..scrub_sprite import sprite_relpath_for
+from ..storage_paths import is_date_dir
 from ..weather_service._consts import _safe_dt
 
 log = logging.getLogger(__name__)
-
-# A date folder is exactly `YYYY-MM-DD`. Anything else under the camera
-# root is either a legacy event JSON (read directly, see below) or not
-# ours; neither is walked recursively.
-_DATE_LEN = 10
 
 # A motion clip is short; an event whose JSON carries no duration at
 # all is still given this much forward span so it can overlap a window
 # that starts a few seconds after it, rather than collapsing to a
 # zero-length instant no window can ever match.
 _DEFAULT_MOTION_SPAN_S = 60.0
-
-
-def _is_date_dir(name: str) -> bool:
-    return len(name) == _DATE_LEN and name[4] == "-" and name[7] == "-" and name[:4].isdigit()
 
 
 def _in_range(value: str, lo: str, hi: str) -> bool:
@@ -78,7 +71,9 @@ def _candidate_files(cam_dir: Path, lo: str, hi: str):
         if child.is_dir():
             # Compare on the DAY, not the full timestamp: a folder is in
             # range as soon as it shares the boundary day.
-            if _is_date_dir(child.name) and _in_range(child.name, lo[:10], hi[:10]):
+            # Anything else under the camera root is either a legacy event
+            # JSON (read directly, below) or not ours; neither is walked.
+            if is_date_dir(child.name) and _in_range(child.name, lo[:10], hi[:10]):
                 yield from sorted(f for f in child.glob("*.json") if not _is_sidecar(f))
         elif child.suffix == ".json" and not _is_sidecar(child):
             # Pre-date-folder leftovers sit in the camera root. There are

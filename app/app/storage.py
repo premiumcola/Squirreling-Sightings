@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import storage_retention
 from .scrub_sprite import SPRITE_DIR
-from .storage_paths import event_date_subdir, find_event_json
+from .storage_paths import event_date_subdir, event_json_files, find_event_json
 
 # The judgement helpers and the retention sweep live in
 # `storage_retention` together — this file only owns the store. They stay
@@ -194,8 +194,7 @@ class EventStore:
         species_key = (bird_species or "").lower().strip() or None
 
         items = []
-        cam_dir = self.camera_dir(camera_id)
-        for file in cam_dir.rglob("*.json"):
+        for file in event_json_files(self.camera_dir(camera_id), start, end):
             # `<event_id>.tracks.json` is the tracking worker's sidecar
             # for ONE existing event, not an event. Two other call sites
             # (routes/media, judged_event_ids) already filtered it; this

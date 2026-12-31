@@ -7,7 +7,18 @@ every caller already imports it from.
 
 from __future__ import annotations
 
+import os
+from datetime import datetime, timedelta
 from pathlib import Path
+
+# A date folder is exactly `YYYY-MM-DD`.
+_DATE_LEN = 10
+
+# How far a date folder may sit outside a [start, end] window and still be
+# read. An event's folder and its `time` come from the same timestamp, so
+# they agree; the slack only covers writers that dated one of the two
+# differently around midnight (rescans, merges, recovered clips).
+_PRUNE_SLACK = timedelta(days=1)
 
 
 def event_date_subdir(event_id: str) -> str | None:
@@ -24,6 +35,44 @@ def event_date_subdir(event_id: str) -> str | None:
     if len(head) == 8 and head.isdigit():
         return f"{head[:4]}-{head[4:6]}-{head[6:8]}"
     return None
+
+
+def is_date_dir(name: str) -> bool:
+    return len(name) == _DATE_LEN and name[4] == "-" and name[7] == "-" and name[:4].isdigit()
+
+
+def _day_bound(iso: str | None, shift: timedelta) -> str | None:
+    """``YYYY-MM-DD`` of an ISO timestamp moved by ``shift``, or None."""
+    try:
+        day = datetime.strptime((iso or "")[:_DATE_LEN], "%Y-%m-%d")
+    except ValueError:
+        return None
+    return (day + shift).strftime("%Y-%m-%d")
+
+
+def event_json_files(cam_dir: Path, start: str | None = None, end: str | None = None):
+    """Every ``*.json`` under the camera tree — what ``rglob("*.json")``
+    yields — minus date folders lying wholly outside ``[start, end]``.
+
+    Without a bound this is the full walk. With one, a dashboard asking
+    for the last week of a year-old archive opens nine day folders, not
+    three hundred and sixty-five; the exact ``time`` filter still runs
+    on whatever is read. The camera root and any non-date folder are
+    always walked, as before.
+    """
+    lo = _day_bound(start, -_PRUNE_SLACK)
+    hi = _day_bound(end, _PRUNE_SLACK)
+    for dirpath, dirnames, filenames in os.walk(cam_dir):
+        if lo or hi:
+            dirnames[:] = [
+                n
+                for n in dirnames
+                if not is_date_dir(n) or not ((lo and n < lo) or (hi and n > hi))
+            ]
+        base = Path(dirpath)
+        for name in filenames:
+            if name.endswith(".json"):
+                yield base / name
 
 
 def _is_plain_name(name: str) -> bool:

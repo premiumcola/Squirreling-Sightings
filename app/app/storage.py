@@ -384,6 +384,11 @@ class EventStore:
         if not self.events_dir.exists():
             return 0
         for cam_dir in (d for d in self.events_dir.iterdir() if d.is_dir()):
+            # Names of the event manifests still standing after the first
+            # pass. The sidecar passes below look their event up here —
+            # they used to rglob the camera tree once per sidecar, which
+            # on a full archive was thousands of walks per media scan.
+            kept: set[str] = set()
             for jf in list(cam_dir.rglob("*.json")):
                 # Skip our own tracking sidecars — they're handled in
                 # the second pass below so an orphaned tracks.json
@@ -408,6 +413,8 @@ class EventStore:
                 if snap_missing or vid_missing:
                     jf.unlink(missing_ok=True)
                     removed += 1
+                else:
+                    kept.add(jf.name)
             # Second pass — tracks.json sidecars whose matching event
             # manifest is already gone (delete_event was bypassed at
             # some point, e.g. manual rm -rf). Stem of "<event_id>.
@@ -415,7 +422,7 @@ class EventStore:
             # look for is "<event_id>.json".
             for tp in list(cam_dir.rglob("*.tracks.json")):
                 event_id = tp.stem.removesuffix(".tracks")
-                if not list(cam_dir.rglob(f"{event_id}.json")):
+                if f"{event_id}.json" not in kept:
                     tp.unlink(missing_ok=True)
                     removed += 1
             # Same orphan check for the Telegram-only `.best.jpg`
@@ -424,7 +431,7 @@ class EventStore:
             # `<event_id>.json`.
             for bp in list(cam_dir.rglob("*.best.jpg")):
                 event_id = bp.stem.removesuffix(".best")
-                if not list(cam_dir.rglob(f"{event_id}.json")):
+                if f"{event_id}.json" not in kept:
                     bp.unlink(missing_ok=True)
                     removed += 1
         return removed

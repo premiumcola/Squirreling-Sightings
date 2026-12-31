@@ -10,7 +10,8 @@
 
 // ── Track payload cache + in-flight fetches ─────────────────────────────
 // Keyed by event_id so re-opens don't re-fetch unless the user explicitly
-// re-indexes.
+// re-indexes. Only a payload or a 404 is kept; a failed request is not,
+// so the next open asks again.
 export const _tracksCache = new Map(); // event_id → payload | null (404)
 export const _tracksInflight = new Map(); // event_id → Promise
 

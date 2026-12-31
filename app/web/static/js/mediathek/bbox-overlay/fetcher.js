@@ -37,7 +37,10 @@ export async function _fetchTracks(item) {
       const bustUrl = `${url}?_t=${Date.now()}`;
       const r = await fetch(bustUrl, { cache: 'no-store' });
       if (!r.ok) {
-        _tracksCache.set(eid, null);
+        // Only a 404 is an answer worth keeping: the clip has no sidecar.
+        // A 5xx is the server having a bad moment, and remembering it
+        // would hide this clip's boxes until the page is reloaded.
+        if (r.status === 404) _tracksCache.set(eid, null);
         _logDiag(
           `event=${eid} fetch status=${r.status} url=${url} → no tracks`,
           r.status === 404 ? 'info' : 'warn',
@@ -68,7 +71,7 @@ export async function _fetchTracks(item) {
       );
       return data;
     } catch (e) {
-      _tracksCache.set(eid, null);
+      // Not cached — a dropped connection says nothing about the clip.
       _logDiag(`event=${eid} fetch error: ${e?.message || e}`, 'warn');
       return null;
     } finally {

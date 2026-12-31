@@ -236,6 +236,7 @@ def test_wait_bucket_records_tpu_contention(fake_tflite):
 def test_wait_p95_is_reported(fake_tflite):
     """An average hides the stall that actually drops frames."""
     det = CoralObjectDetector(_cfg(prefer_cpu=True))
+    assert det.wait_for_warmup(), "samples are dropped while the warmup runs"
     det._record_timing(0.0, 0.001, 0.002, 0.003)
     det._record_timing(0.0, 0.001, 0.200, 0.201)
     bd = det.timing_breakdown()

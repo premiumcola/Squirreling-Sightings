@@ -9,8 +9,8 @@ test is not the layout that ships.
 
 This uses the SAME Jinja2 that Flask uses, with the same template
 folder, so ``{% include %}`` resolves exactly as it does at runtime.
-The one Flask-provided global is ``static_v`` (a cache-bust hash,
-``server.py:81``); a stub is enough because the harness serves the
+The Flask-provided globals are ``static_v`` and ``shell_v`` (cache-bust
+hashes, ``server.py``); stubs are enough because the harness serves the
 files itself and wants no cache-busting.
 
 No Flask app, no config, no storage, no network.
@@ -37,9 +37,11 @@ def render_shell() -> str:
         loader=FileSystemLoader(str(TEMPLATE_DIR)),
         autoescape=select_autoescape(["html"]),
     )
-    # Flask installs this as a file-hash cache buster. The harness wants
-    # no cache-busting at all, so a constant is the honest stub.
+    # Flask installs these two as hash cache busters (server.py
+    # ``static_v`` per file, ``shell_v`` for the whole shell). The harness
+    # wants no cache-busting at all, so constants are the honest stubs.
     env.globals["static_v"] = lambda _path: "uishot"
+    env.globals["shell_v"] = lambda: "uishot"
     return env.get_template("index.html").render()
 
 

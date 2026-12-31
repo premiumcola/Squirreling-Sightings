@@ -18,9 +18,9 @@ node scripts/uishot/run.mjs
 PNGs land in `.uishots/` (gitignored), one per surface × width:
 
 ```
-.uishots/vplayer-recorded-375.png      .uishots/vplayer-recorded-393.png
-.uishots/weather-save-panel-375.png    .uishots/dashboard-tile-375.png
-.uishots/mediathek-grid-375.png        …and each at 1440 px
+.uishots/vplayer-recorded-430.png      .uishots/vplayer-recorded-744.png
+.uishots/weather-save-panel-430.png    .uishots/dashboard-tile-430.png
+.uishots/mediathek-grid-430.png        …and each at 1440 px
 ```
 
 Limit it to one surface while iterating:
@@ -31,7 +31,8 @@ node scripts/uishot/run.mjs dashboard-tile mediathek-grid
 ```
 
 Surface ids: `vplayer-recorded`, `weather-save-panel`, `dashboard-tile`,
-`mediathek-grid`. Widths: 375 (iPhone SE), 393 (iPhone 14), 1440.
+`mediathek-grid`. Widths: 430 (iPhone 15 Pro Max), 744 (iPad mini 6,
+portrait), 1440. Smaller iPhones are no longer a target (owner, 31.12.2026).
 Dark theme, `deviceScaleFactor: 2`, touch + mobile emulation below 500 px.
 
 ## This is a tool, not a gate
@@ -116,7 +117,7 @@ Be honest about the limits before trusting a green run:
 - **Not a real iPhone.** Chromium on Linux with mobile emulation. No
   Safari, so no iOS-specific `dvh` / `position: fixed` / address-bar
   collapse behaviour — the exact family CLAUDE.md calls the most
-  recurring regression class. The 375/393 shots are a layout check, not
+  recurring regression class. The 430/744 shots are a layout check, not
   an iOS check.
 - **Fonts differ.** The app asks for `Inter, system-ui, …` and ships no
   `@font-face`; here that resolves to DejaVu Sans. Glyph widths are

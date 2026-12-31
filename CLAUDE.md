@@ -279,8 +279,9 @@ commit verifies:
 - [ ] Input font-size >= 16 px (else iOS auto-zooms on focus)
 - [ ] No `position: fixed` without `dvh` fallback (address-bar
       collapse jumps)
-- [ ] Visual smoke at 375 px width (iPhone SE) AND 393 px
-      (iPhone 14)
+- [ ] Visual smoke at 430 px width (iPhone 15 Pro Max) AND
+      744 px portrait (iPad mini 6). Smaller iPhones are no
+      longer optimised (Roman, 31.12.2026).
 - [ ] Swipe-to-dismiss on modals where it makes sense
 
 Recurring root cause for Live-Pill / Live-Chrome layout bugs:

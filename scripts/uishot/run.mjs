@@ -30,7 +30,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
 const STATIC_DIR = join(REPO, 'app', 'web', 'static');
 const OUT_DIR = join(REPO, '.uishots');
-const WIDTHS = [375, 393, 1440];
+// The owner's devices (31.12.2026): iPhone 15 Pro Max and iPad mini 6 in
+// portrait; smaller iPhones are no longer a target. Heights are the
+// visible Safari area with its bars shown, rounded down.
+const VIEWPORTS = { 430: 740, 744: 1060, 1440: 900 };
+const WIDTHS = Object.keys(VIEWPORTS).map(Number);
 
 /** Run a repo script, echoing failures. */
 function run(cmd, args) {
@@ -50,11 +54,11 @@ function ffmpegPath(prefix) {
 /** Shoot one surface at one width. */
 async function shoot(browser, baseUrl, surface, width, auditSrc) {
   const page = await browser.newPage({
-    viewport: { width, height: width < 500 ? 780 : 900 },
+    viewport: { width, height: VIEWPORTS[width] },
     deviceScaleFactor: 2,
     colorScheme: 'dark',
-    isMobile: width < 500,
-    hasTouch: width < 500,
+    isMobile: width < 1024,
+    hasTouch: width < 1024,
   });
   const consoleErrors = [];
   page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));

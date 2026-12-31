@@ -56,7 +56,7 @@ bleiben liegen.
 
 Er rendert die Oberfläche wirklich (`scripts/uishot/run.mjs`, Chromium
 außerhalb des Repos) und misst Überlappungen, seitlichen Überlauf,
-Tippziele und Kontrast bei 375/393/1440 px. Das ist eine **Layoutprüfung,
+Tippziele und Kontrast bei 430/744/1440 px. Das ist eine **Layoutprüfung,
 keine iOS-Prüfung**: es ist Chromium auf Linux, kein Safari, also ohne
 `dvh`-Verhalten und ohne die einklappende Adressleiste — genau die Familie,
 die `CLAUDE.md` als häufigste Rückfall-Ursache nennt. Der Blick aufs echte

@@ -234,6 +234,175 @@ Bestätigt am 2026-08-26 gegen die Live-`settings.json`.
 - [ ] **T2 · Wildlife-Treffer laufen am Tracker vorbei**
       (`_main_loop.py:344` vs `:461`) — sie bekommen nie eine Spur.
 
+## Pflegelauf 31.12. — offene Punkte (PF-01 … PF-71)
+
+Aus der Mappe vom 31.12.2026: Funde, die im Lauf bewusst nicht behoben
+wurden — zu groß, ohne Messung am Live-System zu riskant, oder eine
+Entscheidung. `[?]` wartet auf Roman, `[-]` ist bewusst geparkt. Geprüft
+wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
+(744 px hochkant)**; kleinere iPhones werden nicht mehr optimiert
+(Roman, 31.12.).
+
+### Hoch
+
+- [?] **PF-01 · Clip-Höchstlänge greift nicht, solange Bewegung anhält** [Datenfluss] — `app/app/camera_runtime/_recording_step.py:53-79` · `app/app/camera_runtime/_recording/_ffmpeg_clip.py:~180-195` · `app/app/detection_confirmer.py`
+      → Ein Helfer `_close_clip` schließt den Clip auch bei laufender Bewegung, sobald `clip_max` erreicht ist; Absicherung `-t clip_max+15` im Recorder-ffmpeg; Stub-Test mit Dauerbewegung. **Frage an Roman:** nach dem Schnitt sofort einen Folge-Clip öffnen oder erst bei neuer Bewegung wieder aufnehmen?
+
+### Mittel
+
+- [ ] **PF-02 · Bewegungs-Blur und -Differenz auf voller Auflösung** [Erfassung] — `app/app/camera_runtime/_motion.py`
+      → Mit aufgezeichneten Clips die Trefferquote auf 1280×720 gegen volle Auflösung vergleichen; erst danach umstellen und die Flächen skalieren.
+- [ ] **PF-03 · Glitch-Prüfung (MAD) läuft erst nach der Objekterkennung** [Erfassung] — `app/app/camera_runtime/_main_loop.py`
+      → _loop zuerst in Stufen-Methoden zerlegen, dann die MAD-Prüfung vor die Inferenz ziehen.
+- [ ] **PF-04 · Ringpuffer-ffmpeg wird bei Absturz oder Hänger nicht neu gestartet** [Aufnahme] — `app/app/camera_runtime/_recording/_ring_buffer.py`
+      → Im Aufräum-Thread proc.poll() und das Alter des neuesten Segments prüfen. Bei Tod oder Stillstand (> ca. 10 s) einmal loggen und mit exponentiellem Backoff (10 s bis 300 s) neu starten, unter demselben Lock wie _stop_ring_buffer. Zusätzlich -rw_timeout bzw.
+- [ ] **PF-05 · Vorlauf-Standbilder: JPEG-Encode in voller Auflösung bei jedem Takt** [Aufnahme] — `app/app/camera_runtime/_recording_step.py` · `_recording/_preroll.py`
+      → Nur dann pushen, wenn der Ringpuffer ungesund ist (Prozess tot oder neuestes Segment älter als ca. 3 s). Alternativ während einer laufenden Aufnahme nicht pushen und den Snapshot zeitlich filtern. Den Ring-Gesundheitscheck aus dem Watchdog (nächster Punkt) wiederverwenden.
+- [ ] **PF-06 · Zeitraffer-Fenster löscht die Einzelbilder auch nach fehlgeschlagenem Encode** [Aufnahme] — `app/app/camera_runtime/_timelapse_encode.py` · `app/app/timelapse.py`
+      → Bei Encode-Fehlschlag die Frames behalten und einen Retry-Marker schreiben. Ein Retry beim nächsten Fenster-Abschluss (höchstens 1-2 Versuche) räumt danach auf jeden Fall auf. Den Timeout an die Frame-Anzahl koppeln.
+- [ ] **PF-07 · Medien-API parst pro Anfrage alle Events einer Kamera** [Speicher] — `app/app/routes/media.py:59`
+      → Begrenzte Abfragen über list_events mit start/end laufen lassen, das jetzt Tagesordner ausdünnt. Oder einen Cache pro Kamera nach Ordner-mtime einführen, der tiefe Kopien zurückgibt.
+- [ ] **PF-08 · Ungefilterte Event-Liste liest weiterhin das ganze Archiv** [Speicher] — `app/app/storage.py`
+      → Tagesordner absteigend durchgehen und nach offset+limit Treffern aufhören. Die Ordner-Reihenfolge entspricht der Zeit-Reihenfolge. Wurzel- und Nicht-Datums-Dateien kommen vorab dazu.
+- [ ] **PF-09 · Kacheln fragen hinter Vollbild-Fenstern weiter Bilder ab** [Live-Ansicht] — `app/web/static/js/dashboard/preview-refresh.js` · `chrome/live-view.js`
+      → Ein gemeinsames Flag, etwa body.classList 'overlay-open', das alle Overlays setzen; _previewTick überspringt dann alle Kacheln.
+- [ ] **PF-10 · Neustart-Animation startet pro Kamera mehrere parallele Abfragen** [Live-Ansicht] — `app/web/static/js/dashboard.js`
+      → Laufenden Poller je Kamera in einer Map merken und vor dem Start beenden oder wiederverwenden; Test mit zwei schnellen Aufrufen, die nur einen Poller ergeben dürfen.
+- [ ] **PF-11 · Frisch aufgenommener Clip: 404 auf tracks.json bleibt für die ganze Sitzung gespeichert** [Mediathek] — `app/web/static/js/mediathek/bbox-overlay/fetcher.js`
+      → Den 404 nur zeitlich begrenzt speichern (z. B. 60 s mit Zeitstempel in _tracksCache) oder bei Clips jünger als ein paar Minuten gar nicht. Ein weiterer 404 beim Öffnen kostet nur eine kleine Anfrage.
+- [ ] **PF-12 · Rund 250 Hover-Regeln ohne (hover: hover)-Schutz** [Design] — app/web/static/css/ (quer durch fast alle Teil-Dateien)
+      → Datei für Datei in eigenen Commits hinter @media (hover: hover) setzen, beginnend bei Dock, Kamerakacheln und Mediathek, jeweils mit Sichtprüfung.
+- [?] **PF-13 · Statusleisten-Farbe ist cremefarben, die App ist dunkel** [Design] — `app/web/templates/index.html`
+      → `theme-color` im HTML auf das dunkle App-Schwarz, `background_color` im Manifest für den Startbildschirm cremefarben lassen. **Frage an Roman:** Statusleiste dunkel wie die App oder cremefarben wie bisher?
+- [ ] **PF-14 · Viele Tippflächen noch unter 44 px** [Design] — z. B. .small-btn (34 px), Einstellungszeilen (36-41 px hoch), diverse Symbolknöpfe
+      → Tippflächen per unsichtbarer Vergrößerung (::after mit inset -Xpx) erweitern statt die Knöpfe sichtbar zu vergrößern; pro Bereich ein Commit.
+- [ ] **PF-15 · Frame-Reader wandelt jedes empfangene Bild in BGR um, auch wenn es niemand abholt** [Datenfluss] — `app/app/camera_runtime/_frame_reader.py:~240-265`
+      → In _frame_reader.py retrieve nach Bedarf: grab() läuft weiter in jedem Durchlauf (damit der Puffer leer bleibt), retrieve() nur, wenn seit der letzten Abholung ein Abnehmer wartet (Event-Flag, das read() setzt). So bleibt das gelieferte Bild immer das neueste gegrabbte.
+- [ ] **PF-16 · Mit jedem Neustart der Hauptschleife kommt ein weiterer Watchdog-Thread dazu** [Datenfluss] — `app/app/camera_runtime/_main_loop.py:~93-111` · `app/app/camera_runtime/_lifecycle.py`
+      → In _main_loop.py den Watchdog nur starten, wenn noch keiner lebt: self._watchdog_thread speichern und mit is_alive() prüfen. Oder den Start nach _lifecycle.py start() verlegen, wo er genau einmal pro Runtime läuft.
+- [ ] **PF-17 · Ring-Vorlauf wird erst nach dem x264-Encode angefügt: Kopier-Concat mischt Codecs, und die Prüfung erkennt kaputte Ergebnisse nicht** [Datenfluss] — `app/app/camera_runtime/_recording/_finalize.py:169-200` · `app/app/camera_runtime/_recording/_ring_splice.py:~40-83` · `app/app/camera_runtime/_recording/_preroll.py:420-431`
+      → In _finalize.py/_ring_splice.py die Ring-Segmente VOR dem einzigen Transcode mit raw.mp4 per Kopie zusammenfügen (beide im Kamera-Codec, Überlappung per Zeitstempel kürzen). Danach genau einmal _transcode_raw_to_mp4 auf die zusammengefügte Datei.
+- [ ] **PF-18 · HD-Stream startet pro Betrachter ein eigenes ffmpeg mit Voll-Dekodierung und ohne Lese-Timeout (teilweise erledigt)** [Datenfluss] — `app/app/routes/streams.py:102-186` · `app/web/static/js/dashboard.js:334` · `live-view.js:271`
+      → Neues Modul app/app/mjpeg_broadcaster.py nach dem Vorbild von hls_streamer.py: ein gemeinsamer ffmpeg pro Kamera mit Referenzzähler, das letzte JPEG plus threading.Condition, Abbau nach Leerlauf. streams.py liefert dann nur noch aus diesem Puffer.
+- [ ] **PF-19 · stop() lässt den laufenden Clip-Recorder als Waise weiterlaufen (bei jedem Speichern der Einstellungen)** [Datenfluss] — `app/app/camera_runtime/_lifecycle.py:280-297` · `app/app/server.py:474` · `server.py:530`
+      → In _lifecycle.py stop(): ist _ffmpeg_proc gesetzt, die vorhandene Methode _stop_ffmpeg_and_queue_reencode() aufrufen (Recorder sauber beenden und den Clip in die Encode-Warteschlange geben), bevor Capture und Ring freigegeben werden.
+
+### Niedrig
+
+- [ ] **PF-20 · Feste sleep(interval) in der Hauptschleife** [Erfassung] — `app/app/camera_runtime/_main_loop.py`
+      → Auf eine Deadline schlafen: max(0, next_tick − now).
+- [ ] **PF-21 · HD-Stream im OpenCV-Fallback kodiert pro Client in q90** [Erfassung] — `app/app/routes/streams.py`
+      → snapshot_jpeg(90) des Runtimes verwenden; dann wird das Bild pro neuem Frame nur einmal kodiert.
+- [ ] **PF-22 · Masken- und Zonenbild werden jedes Bild neu skaliert** [Erfassung] — `app/app/camera_runtime/_motion.py` · `_zones.py`
+      → Ein Cache der skalierten Bilder, Schlüssel Signatur plus Zielgröße, in _zones.py (z. B. _mask_for_shape(h, w)), aufgerufen aus _motion_detect.
+- [ ] **PF-23 · Rosa-Prüfung in _grab_frame und _store_preview_frame mit gestrideten numpy-Mittelwerten** [Erfassung] — `app/app/camera_runtime/_capture.py` · `_preview.py`
+      → Auf cv2.mean umstellen, nachdem die Schwellen am vollen Bild gegen Fixtures geprüft sind.
+- [ ] **PF-24 · Substream kommt erst beim nächsten Reconnect des Hauptstreams zurück** [Erfassung] — `app/app/camera_runtime/_preview.py` · `_capture.py`
+      → Das Neuöffnen unter dem bestehenden Capture-Open-Lock mit langem Backoff (z. B. 60 s) versuchen.
+- [ ] **PF-25 · contourArea mehrfach pro Kontur, Helligkeitsabgleich in float32** [Erfassung] — `app/app/camera_runtime/_motion.py`
+      → Beim Aufteilen von _motion.py die Flächen einmal berechnen und für den Abgleich eine LUT pro Skalierung verwenden (cv2.LUT, bitgleich zum Abschneiden).
+- [ ] **PF-26 · Dateien über dem 500-Zeilen-Budget** [Erkennung] — `app/app/detectors/wildlife.py` · `app/app/tracker_core/__init__.py`
+      → LiveTracker und Track in eigene Module unter tracker_core/ auslagern, Re-Exporte in __init__.py beibehalten.
+- [ ] **PF-27 · Debug-Anzeige zeigt bei Live-Spuren jetzt eine gekürzte Messpunktzahl** [Erkennung] — `app/app/routes/_debug_snapshot/_blocks.py:127` · `_machine.py:228` · `routes/_sim_debug.py:205`
+      → `len(samples) + dropped_observed` anzeigen, damit die Zahl wieder die echte Messpunktzahl ist.
+- [ ] **PF-28 · Tensor-Details werden bei jedem CPU-Aufruf neu abgefragt** [Erkennung] — `app/app/detectors/bird_species.py:272-273` · `app/app/detectors/coral_object.py`
+      → Einmal nach dem Laden des Interpreters zwischenspeichern.
+- [ ] **PF-29 · Vogel-Klassifizierer rechnet Farben vor dem Verkleinern um** [Erkennung] — `app/app/detectors/bird_species.py:242`
+      → Erst cv2.resize auf die Modellgröße, dann cv2.cvtColor auf das kleine Bild; Bitgleichheits-Test wie in test_detector_preprocess.py.
+- [ ] **PF-30 · Zusammenführen nach Kürzung zählt minimal ungenau** [Erkennung] — `app/app/tracker_core/_merge.py`
+      → In `_absorb` die gekürzten Messpunkte mitzählen, damit `track_quality_score` nach dem Zusammenführen dieselbe Basis hat wie vorher.
+- [ ] **PF-31 · Fertiger Clip wird beim Finalisieren zweimal per ffprobe geprüft** [Aufnahme] — `app/app/camera_runtime/_recording/_finalize.py`
+      → Das Ergebnis des ersten Probes weiterreichen.
+- [ ] **PF-32 · OpenCV-Ersatzweg hält bis zu 300 Rohbilder im Vorpuffer** [Aufnahme] — `app/app/camera_runtime/runtime.py`
+      → maxlen aus Vorlaufdauer und fps ableiten (z. B. ceil(3 s × fps) + Reserve).
+- [ ] **PF-33 · Re-Encodes laufen ohne nice und ohne -threads-Begrenzung** [Aufnahme] — `app/app/media_encode.py` · `_recording/_finalize.py`
+      → Encodes mit os.nice(10) bzw. preexec_fn starten und -threads auf ca. die Hälfte der Kerne begrenzen. Vorher auf dem Server messen.
+- [ ] **PF-34 · Zeitraffer Pass 1 dekodiert jedes Bild in voller Auflösung** [Aufnahme] — `app/app/timelapse.py`
+      → Für die Gültigkeitsprüfung mit IMREAD_REDUCED_COLOR_4 dekodieren.
+- [ ] **PF-35 · Fix-Thumbnails liest tracks.json mit und schreibt nicht atomar** [Speicher] — `app/app/routes/media.py:202`
+      → `.tracks.json` überspringen und über store.update_event bzw. _atomic_write_text schreiben.
+- [ ] **PF-36 · Kein immutable-Caching für /media** [Speicher] — `app/app/routes/bootstrap/_shell.py`
+      → Erst Medien-URLs mit Versionsanteil (?v=mtime) bauen, dann eine lange max-age setzen.
+- [ ] **PF-37 · delete_event sucht Sidecars mit drei Baumsuchen** [Speicher] — `app/app/storage.py`
+      → Erst im Ordner des Videos bzw. im Tagesordner nachsehen und nur bei einem Fehlschlag den Baum durchsuchen, wie bei find_event_json.
+- [ ] **PF-38 · gzip auch auf 206-Teilantworten** [Speicher] — `app/app/http_compression.py:110`
+      → Status 206 und Antworten mit Content-Range-Header von der Kompression ausnehmen; dazu ein Test in test_http_compression.
+- [ ] **PF-39 · Jede Laufzeit-Änderung schreibt die ganze settings.json mit Backup-Rotation** [Dienste] — `app/app/settings/store.py`
+      → Laufzeitzustand in eine eigene runtime_state.json ohne Backup-Rotation auslagern, mit einer additiven Migration beim Boot.
+- [-] **PF-40 · MQTTService.close kann einen Speichervorgang bis ~5 s aufhalten** [Dienste] — `app/app/mqtt_service.py`
+      → Geparkt: `close` bei Bedarf in einen Daemon-Thread. Derzeit nicht nötig, kein Fall im Log.
+- [ ] **PF-41 · Quest-Neuauswertung pro Bewegungsereignis wird nicht gebündelt** [Dienste] — `app/app/camera_runtime/_recording/_publish.py:193`
+      → Dirty-Flag mit einem einzigen Worker: Läuft bereits eine Auswertung, nur das Flag setzen. Der Worker wiederholt danach genau einmal.
+- [ ] **PF-42 · Wetterdienst speichert settings.json bei jedem Poll** [Dienste] — `app/app/weather_service/_lifecycle.py:455`
+      → Zeitstempel nur im Speicher halten oder seltener persistieren, etwa nur bei Statuswechsel oder höchstens stündlich.
+- [ ] **PF-43 · atexit-Abschlusslog erzeugt „Logging error“-Rauschen am Ende von pytest** [Dienste] — `app/app/lifecycle.py:547`
+      → Den Hook nur aus install_shutdown_hooks (Server-Boot) registrieren statt beim Import, oder in Tests per Fixture atexit.unregister aufrufen.
+- [ ] **PF-44 · ruff format --check app/ meldet 3 nicht formatierte Dateien** [Dienste] — `app/scripts/test_coral.py` · `app/web/static/icons/_build_icons.py`
+      → `ruff format` auf `app/scripts/cleanup_invalid_timelapse_frames.py`, `app/scripts/test_coral.py`, `app/web/static/icons/_build_icons.py`, eigener Commit.
+- [ ] **PF-45 · Dateien über der Grössengrenze** [Live-Ansicht] — `app/web/static/js/dashboard.js`
+      → Weitere Teile (Kachel-Rendering, Neustart-Animation, HD-Umschaltung) in dashboard/ auslagern, jeweils mit Re-Export und Import-Probe.
+- [ ] **PF-46 · HLS-Strom im Live-Fenster läuft im Hintergrund-Tab weiter** [Live-Ansicht] — `app/web/static/js/chrome/live-view.js`
+      → Bei visibilitychange auf hidden hls.stopLoad() bzw. MJPEG-src leeren, bei visible hls.startLoad() bzw. src neu setzen; mit Playwright-Smoke prüfen.
+- [ ] **PF-47 · Push-Abhängigkeiten werden auch im Hintergrund alle 30 s abgefragt** [Live-Ansicht] — `app/web/static/js/push.js:105`
+      → Am Anfang von hydratePushDeps bei document.hidden zurückkehren, wie in live-update.js.
+- [ ] **PF-48 · Timer in Wetter-Einstellungen und Sonnen-Zeitraffer-Test nicht geprüft** [Live-Ansicht] — `app/web/static/js/weather/settings.js`
+      → Prüfen, ob die Timer beim Schliessen aufgeräumt werden; sonst eine document.hidden-Prüfung und clearInterval beim Verlassen ergänzen.
+- [ ] **PF-49 · Alte Lightbox gibt das Video mit src='' bzw. ohne load() frei** [Mediathek] — `app/web/static/js/lightbox.js:152,343` · `mediaview/panels/lb-helpers.js:74` · `mediaview/weather-mode.js:89-97`
+      → Einen gemeinsamen Helfer releaseVideo(el) bauen (pause, removeAttribute('src'), load) und an allen drei Stellen nutzen.
+- [ ] **PF-50 · Debug-Snapshot-Vorabladen läuft auch im Hintergrund-Tab** [Mediathek] — `app/web/static/js/mediaview/live-detect-debug/_copy-bar.js`
+      → Im Intervall-Callback `if (document.hidden) return;` einfügen.
+- [ ] **PF-51 · Live-Bild wird pro Tick zweimal gezeichnet** [Mediathek] — `app/web/static/js/vplayer/index.js`
+      → Bei unveränderter Bildgröße nur einen der beiden Wege zeichnen lassen, etwa den Refit-Listener nur bei einer Größenänderung neu zeichnen lassen.
+- [ ] **PF-52 · Mediathek-Poll läuft weiter, wenn man in einen anderen Bereich wechselt** [Mediathek] — `app/web/static/js/mediathek/_paging.js` · `mediathek/_processing.js`
+      → Wie im Log-Panel (chrome/logs.js) einen IntersectionObserver auf das Mediathek-Raster setzen und den Tick überspringen, solange es nicht sichtbar ist.
+- [ ] **PF-53 · Spuren-Ebene wird bei ausgeschalteten Spuren in jedem Frame geleert** [Mediathek] — `app/web/static/js/vplayer/_overlay-paint.js`
+      → Wie in paintZones nur leeren, wenn host.firstChild existiert.
+- [ ] **PF-54 · Später Ladeabschluss malt in einen bereits geschlossenen Player** [Mediathek] — `app/web/static/js/vplayer/_wire-recorded.js`
+      → In wireRecorded im .then prüfen, ob der Player noch lebt, zum Beispiel über stage.video.isConnected oder ein Flag, das stage.teardown setzt. Andernfalls nichts tun.
+- [ ] **PF-55 · Vorschaubilder ohne decoding="async"** [Mediathek] — `mediathek/_cards.js` · `mediathek/_overview.js` · `mediathek/trash-modal.js`
+      → `decoding="async"` nur für statische Listen (Übersicht, Papierkorb), danach Browser-Smoke bei 430 px und 744 px.
+- [ ] **PF-56 · Alarm-Plaketten auf Kamerakacheln werden bei 375 px leicht überdeckt** [Design] — Dashboard, Kamerakachel (Live-Chrome), 05-*.css
+      → Bei 430 px (iPhone 15 Pro Max) und 744 px (iPad mini 6) mit echten Daten prüfen; falls bestätigt, alle Live-Chrome-Regeln lesen und in einem Stück bereinigen.
+- [ ] **PF-57 · Drehende Ladeanzeigen stehen bei 'Bewegung reduzieren' still** [Design] — `app/web/static/css/01-base.css`
+      → Für Lade-Kreisel eine Ausnahme mit langsamer Deckkraft-Pulsanimation definieren.
+- [-] **PF-58 · Kein vh-Rückfallwert vor dvh** [Design] — `30g-mediaview-shell.css` · `31-mediaview-telemetry.css`
+      → So lassen: das iPhone 15 Pro Max kam mit iOS 17, das iPad mini 6 bekommt aktuelle iPadOS-Versionen, `dvh` gibt es seit 15.4. Ein `vh`-Rückfall wäre toter Code.
+- [ ] **PF-59 · Keine color-scheme-Angabe** [Design] — `app/web/static/css/01-base.css` · `index.html`
+      → :root { color-scheme: dark; } setzen und alle Formulare einmal durchsehen.
+- [ ] **PF-60 · Mediathek-Kacheln wirken im Testaufbau gedrängt** [Design] — Mediathek, 19-/20-mediathek*.css
+      → Mit echter Mediathek bei 430 px und 744 px gegenprüfen.
+- [ ] **PF-61 · Toter CSS-Block .ws-lb*** [Design] — `app/web/static/css/20-mediathek-2.css`
+      → In einem cleanup-Commit löschen, nachdem ein grep über js/ und templates/ es nochmals bestätigt.
+- [ ] **PF-62 · Veraltetes Screenshot-Skript** [Design] — `scripts/uishot/render_shell.py`
+      → shell_v im Render-Kontext ergänzen.
+- [ ] **PF-63 · Wizard-Vorgabe mit privatem Netzbereich** [Design] — `app/web/templates/partials/wizard.html`
+      → Den Netzbereich im Wizard als `placeholder` statt `value` setzen oder serverseitig aus dem erkannten Netz füllen; das Repo ist öffentlich.
+- [ ] **PF-64 · Fertiger Clip wird danach noch mehrfach getrennt dekodiert** [Datenfluss] — `app/app/camera_runtime/_recording/_finalize.py:97-156` · `app/app/scrub_sprite.py:174` · `app/app/tracking_worker/__init__.py:91`
+      → Vorschaubild und Sprite in einem einzigen sequenziellen cv2-Durchlauf erzeugen (gemeinsamer Helfer in scrub_sprite.py, aufgerufen von _finalize.py), oder direkt im ffmpeg-Encode-Lauf als zusätzliche Ausgabe (-vf fps,scale,tile).
+- [ ] **PF-65 · Globale Umgebungsvariable für OpenCV-RTSP-Optionen wird ohne Lock gesetzt** [Datenfluss] — `app/app/camera_runtime/_capture.py:155` · `app/app/routes/bootstrap/_probes.py:126-157` · `app/app/rtsp_options.py`
+      → In rtsp_options.py einen modulweiten threading.Lock und einen Kontextmanager open_capture_with_options(opts, url, backend) anlegen. Er setzt die Variable, baut cv2.VideoCapture, stellt den alten Wert wieder her und hält dabei den Lock.
+- [ ] **PF-66 · Preview-Lock wird während des blockierenden Lesens gehalten** [Datenfluss] — `app/app/camera_runtime/_capture.py:238-250` · `_capture.py:185-214` · `app/app/camera_runtime/_lifecycle.py:280-297`
+      → In _capture.py den Handle unter dem Lock nur kopieren (mit Generationszähler), dann außerhalb des Locks lesen. Danach unter dem Lock prüfen, ob die Generation noch stimmt.
+- [ ] **PF-67 · Erzwungener Reconnect: Log zeigt immer stale_streak=0, Ringpuffer läuft bis zum Neuaufbau weiter (teilweise erledigt)** [Datenfluss] — `app/app/camera_runtime/_main_loop.py:117-128`
+      → In _main_loop.py den Wert vor dem Zurücksetzen in eine lokale Variable sichern und diese loggen. Im selben Zweig _stop_ring_buffer() direkt neben capture.release() aufrufen, damit beide Verbindungen gemeinsam abgebaut werden.
+- [ ] **PF-68 · Mehrfache Vollbild-Analysen pro Tick und Zeichnen ohne Betrachter (teilweise erledigt)** [Datenfluss] — `app/app/camera_runtime/_capture.py` · `app/app/detectors/draw.py`
+      → Die Plausibilitätsprüfungen in camera_runtime gemeinsam auf einer einmal verkleinerten Kopie rechnen (z. B. 320 px breit, einmal pro Tick erzeugt und weitergereicht).
+- [ ] **PF-69 · Tracking-Warteschlange ist unbegrenzt und ohne Duplikatprüfung** [Datenfluss] — `app/app/tracking_worker/__init__.py:91`
+      → In tracking_worker/__init__.py eine Menge der wartenden event_ids führen (beim enqueue prüfen, beim Abarbeiten entfernen) und eine maxsize setzen. Bei voller Warteschlange ältere Archiv-Jobs verwerfen statt Live-Jobs blockieren, eventuell mit zwei Prioritäten.
+- [ ] **PF-70 · Doku und Skripte nennen noch libedgetpu1-std** [Docker/Doku] — `app/docs/INSTALL_CORAL.md:27` · `app/scripts/test_coral.py:130` · `app/tests/test_py39_compat.py:6`
+      → Auf den GitHub-Release edgetpu_runtime_20221024.zip verweisen, wie es docs/coral-tpu-image.md jetzt tut.
+- [ ] **PF-71 · Standard-Image versucht weiter das tote apt-Repo** [Docker/Doku] — app/docker/Dockerfile, Zeilen 13–24
+      → Den apt-Schritt entfernen oder auf denselben GitHub-Download wie im Coral-Image umstellen.
+
+### Dazu aus dem Restore (31.12. nachmittags)
+
+- [?] **RT-1 · Vögel ohne erkannte Art schützt keine Regel** [Speicher] —
+      `app/app/species_board.py` (`proof_event_ids`) · `app/app/storage_retention.py`
+      → Art-Belege bleiben über Jahre, ein Clip mit Label `bird` ohne
+      `bird_species` geht nach der Frist. Der Probelauf
+      (`GET /api/media/cleanup/preview`) zeigt sie als „Vogel ohne Art“.
+      **Frage an Roman:** auch von ihnen einen je Woche dauerhaft behalten?
+
 ## Nächster Lauf — Startbefehle
 
 Replay auf echten Clips (läuft im Container, nimmt der Live-Instanz nie
@@ -249,7 +418,7 @@ Die annotierten JPEGs liegen danach unter
 
 ## Blockiert / wartet
 
-- [!] **B1 · Browser-Smoke MediaView** — 375 px und 393 px, Tab-Wechsel,
+- [!] **B1 · Browser-Smoke MediaView** — 430 px und 744 px, Tab-Wechsel,
       Scroll-Memory, Vollbild, Mode-Chips, STREAM-Toggle. Nur am Gerät
       prüfbar, nicht headless.
 - [!] **B2 · Container-Boot gegen die heutigen Commits** — noch nicht

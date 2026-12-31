@@ -27,6 +27,22 @@ _FFMPEG_AVAILABLE = _shutil_check.which('ffmpeg') is not None
 _log = logging.getLogger(__name__)
 
 
+# stream.mjpg writes a part only when the runtime has a new frame; this
+# re-send of an unchanged one keeps a closed connection surfacing as a
+# write error, so the generator ends and the viewer count drops.
+_MJPEG_KEEPALIVE_S = 1.0
+
+
+def _mjpeg_part(data: bytes) -> bytes:
+    """One stream.mjpg body part, closed by the next boundary at once.
+
+    A browser shows a part when the boundary after it arrives. Writing
+    that boundary straight away shows each frame on arrival instead of
+    one frame late, which matters once unchanged frames are skipped."""
+    head = b'Content-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n' % len(data)
+    return head + data + b'\r\n--frame\r\n'
+
+
 _SAFE_HLS_SEGMENT_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
 
 
@@ -83,12 +99,17 @@ def api_camera_stream(cam_id):
 
     def gen():
         _interval = 1.0 / 25  # 25 fps cap — avoids busy-spin against shared frame buffer
+        last, last_sent = None, 0.0
         try:
+            yield b'--frame\r\n'
             while True:
                 t0 = _time.monotonic()
+                # snapshot_jpeg hands back the same bytes object until the
+                # frame changes, so identity is the "new frame" test.
                 data = rt.snapshot_jpeg(quality=82)
-                if data:
-                    yield (b'--frame\r\nContent-Type: image/jpeg\r\n\r\n' + data + b'\r\n')
+                if data and (data is not last or t0 - last_sent >= _MJPEG_KEEPALIVE_S):
+                    yield _mjpeg_part(data)
+                    last, last_sent = data, t0
                 gap = _interval - (_time.monotonic() - t0)
                 if gap > 0:
                     _time.sleep(gap)

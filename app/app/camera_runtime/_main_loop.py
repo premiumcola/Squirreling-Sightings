@@ -114,7 +114,6 @@ class MainLoopMixin:
             # Timelapse threads may request a forced reconnect when they detect a stale stream
             if self._force_reconnect:
                 self._force_reconnect = False
-                self._stale_streak = 0
                 log_cam.warning(
                     "[cam:%s] forced reconnect — stale-feed recovery "
                     "(stale_streak=%d, last_frame_age=%.0fs, reconnects_24h=%d)",
@@ -123,6 +122,7 @@ class MainLoopMixin:
                     (time.time() - self.frame_ts) if self.frame_ts > 0 else 0,
                     self._reconnect_count_24h(),
                 )
+                self._stale_streak = 0
                 try:
                     if self.capture is not None:
                         self.capture.release()

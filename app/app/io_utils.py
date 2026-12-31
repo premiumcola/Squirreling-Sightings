@@ -97,18 +97,26 @@ def atomic_write_json(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
-    if fsync:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=indent)
-            fh.flush()
-            with contextlib.suppress(OSError):
-                os.fsync(fh.fileno())
-    else:
-        tmp.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=indent),
-            encoding="utf-8",
-        )
-    os.replace(str(tmp), str(path))
+    try:
+        if fsync:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, indent=indent)
+                fh.flush()
+                with contextlib.suppress(OSError):
+                    os.fsync(fh.fileno())
+        else:
+            tmp.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=indent),
+                encoding="utf-8",
+            )
+        os.replace(str(tmp), str(path))
+    except BaseException:
+        # A half-written temp (full disk, unserialisable value mid-dump,
+        # replace refused) would otherwise sit next to the target for
+        # good, one per writer thread.
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def iter_jsonl(path: Path):

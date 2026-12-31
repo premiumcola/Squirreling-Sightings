@@ -176,6 +176,7 @@ def api_camera_stream_hd(cam_id):
         def gen_ffmpeg():
             cmd = [
                 'ffmpeg',
+                '-nostdin',
                 '-rtsp_transport',
                 'tcp',
                 '-i',
@@ -193,6 +194,7 @@ def api_camera_stream_hd(cam_id):
             try:
                 proc = subprocess.Popen(
                     cmd,
+                    stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     bufsize=1024 * 1024,

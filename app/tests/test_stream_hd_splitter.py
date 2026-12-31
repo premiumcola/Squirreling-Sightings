@@ -96,8 +96,10 @@ def test_incomplete_frame_is_held_back():
 
 
 class _FakeProc:
-    def __init__(self, data):
+    def __init__(self, data, cmd, kw):
         self.stdout = io.BufferedReader(io.BytesIO(data))
+        self.cmd = cmd
+        self.kw = kw
         self.killed = False
 
     def kill(self):
@@ -107,12 +109,11 @@ class _FakeProc:
         return 0
 
 
-def test_hd_route_streams_ffmpeg_frames_and_cleans_up(monkeypatch):
-    frames = _jpegs(3)
+def _serve_hd(monkeypatch, frames):
     procs = []
 
     def fake_popen(cmd, **kw):
-        procs.append(_FakeProc(b"".join(frames)))
+        procs.append(_FakeProc(b"".join(frames), cmd, kw))
         return procs[-1]
 
     class _Rt:
@@ -136,7 +137,22 @@ def test_hd_route_streams_ffmpeg_frames_and_cleans_up(monkeypatch):
     app.register_blueprint(streams.bp)
 
     body = app.test_client().get(f"/api/camera/{CAM}/stream_hd.mjpg").data
+    return body, procs, rt
+
+
+def test_hd_route_streams_ffmpeg_frames_and_cleans_up(monkeypatch):
+    frames = _jpegs(3)
+    body, procs, rt = _serve_hd(monkeypatch, frames)
 
     assert body == b"--frame\r\n" + b"".join(streams._mjpeg_part(f) for f in frames)
     assert procs[0].killed
     assert rt.viewers == 0
+
+
+def test_hd_ffmpeg_never_reads_the_server_stdin(monkeypatch):
+    # Without -nostdin ffmpeg polls stdin for keyboard commands; run from a
+    # terminal it takes keystrokes meant for the server and alters tty modes.
+    _, procs, _ = _serve_hd(monkeypatch, _jpegs(1))
+
+    assert "-nostdin" in procs[0].cmd
+    assert procs[0].kw["stdin"] is subprocess.DEVNULL

@@ -79,12 +79,18 @@ def _candidate_files(cam_dir: Path, lo: str, hi: str):
             # Compare on the DAY, not the full timestamp: a folder is in
             # range as soon as it shares the boundary day.
             if _is_date_dir(child.name) and _in_range(child.name, lo[:10], hi[:10]):
-                yield from sorted(child.glob("*.json"))
-        elif child.suffix == ".json":
+                yield from sorted(f for f in child.glob("*.json") if not _is_sidecar(f))
+        elif child.suffix == ".json" and not _is_sidecar(child):
             # Pre-date-folder leftovers sit in the camera root. There are
             # a handful at most and no cheap way to date them, so they
             # are always read and filtered on their `time` field.
             yield child
+
+
+def _is_sidecar(path: Path) -> bool:
+    """``<id>.tracks.json`` — a clip's tracking output, not an event, and
+    far larger than one; parsing it only to drop it doubled the reads."""
+    return path.name.endswith(".tracks.json")
 
 
 def _label_filter_set(label: str | None, labels: list | None) -> set | None:

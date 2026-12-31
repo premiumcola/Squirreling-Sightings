@@ -123,6 +123,31 @@ def test_pruning_survives_dozens_of_out_of_range_poisoned_days(tmp_path, monkeyp
     assert opened == ["{}.json".format(good["event_id"])]
 
 
+def test_tracks_sidecars_are_never_opened(tmp_path, monkeypatch):
+    """``<id>.tracks.json`` sits next to every tracked clip, in the day
+    folder and in the camera root alike. It is no event and is many times
+    the size of one — parsing it only to drop it for its missing relpaths
+    doubled the files read per feed request."""
+    good = _write_event(tmp_path, "cam1", "2026-08-20", "120000")
+    day = tmp_path / "motion_detection" / "cam1" / "2026-08-20"
+    (day / "{}.tracks.json".format(good["event_id"])).write_text("{}", encoding="utf-8")
+    (day.parent / "legacy.tracks.json").write_text("{}", encoding="utf-8")
+
+    opened: list = []
+    real_read = Path.read_text
+
+    def _spy(self, *a, **kw):
+        opened.append(self.name)
+        return real_read(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "read_text", _spy)
+    events = motion_events_between(
+        _Store(tmp_path), "cam1", "2026-08-20T00:00:00", "2026-08-20T23:59:59"
+    )
+    assert [e["event_id"] for e in events] == [good["event_id"]]
+    assert opened == ["{}.json".format(good["event_id"])]
+
+
 # ── label / object-class filter (the confirmed gap this stage closes) ──
 
 

@@ -205,6 +205,13 @@ class StreamRingBufferMixin:
         cmd = [
             "ffmpeg",
             "-y",
+            # Same flags as the recorder, for a stronger reason: the
+            # progress line ends in '\r', never '\n', so the drain's
+            # readline() keeps one ever-growing "line" for a process that
+            # never exits — ~17 MB a day per camera on a quiet stream.
+            "-nostats",
+            "-loglevel",
+            "warning",
             "-rtsp_transport",
             "tcp",
             "-i",

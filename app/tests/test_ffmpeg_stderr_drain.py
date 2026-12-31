@@ -148,3 +148,52 @@ def test_the_recorder_does_not_ask_ffmpeg_for_a_progress_line():
     """`-nostats` removes the bulk of what filled the pipe. The drain
     makes it safe; this keeps it cheap."""
     assert "'-nostats'" in _src("_ffmpeg_clip.py")
+
+
+def test_progress_updates_pile_up_into_one_line_until_a_newline():
+    """Why the ring buffer needs `-nostats` even with the drain: ffmpeg
+    ends each progress update with '\\r', readline() splits on '\\n' only,
+    so a quiet stream turns hours of updates into ONE kept "line"."""
+    update = b"frame= 1234 fps= 15 size= 12345kB time=00:01:22.26 speed=1x \r"
+    proc = _FakeProc(update * 2000 + b"warning\n")
+
+    drain_ffmpeg_stderr(proc, "cam1")
+    _settle(proc, 1)
+
+    assert len(ffmpeg_stderr_tail(proc)) > 2000 * 50
+
+
+def test_the_ring_buffer_does_not_ask_ffmpeg_for_a_progress_line(tmp_path, monkeypatch):
+    """The ring's ffmpeg never exits, so its progress line would never
+    stop piling up (see the test above)."""
+    import app.camera_runtime._recording._ring_buffer as ring_mod
+
+    calls = []
+
+    class _Proc:
+        stderr = None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    def _fake_popen(cmd, **kwargs):
+        calls.append(cmd)
+        return _Proc()
+
+    monkeypatch.setattr(ring_mod._subprocess, "Popen", _fake_popen)
+
+    class _Ring(ring_mod.StreamRingBufferMixin):
+        camera_id = "cam1"
+        global_cfg = {"storage": {"root": str(tmp_path)}}
+        cfg = {"rtsp_url": "rtsp://192.0.2.10/stream"}
+
+    rt = _Ring()
+    rt._start_ring_buffer()
+    rt._stop_ring_buffer()
+
+    cmd = calls[0]
+    assert "-nostats" in cmd
+    assert cmd[cmd.index("-loglevel") + 1] == "warning"

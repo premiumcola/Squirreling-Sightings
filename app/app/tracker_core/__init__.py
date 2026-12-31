@@ -416,6 +416,19 @@ def update_best_top(state: TrackerState, det, frame_idx: int, t_s: float) -> Non
         }
 
 
+def _add_detect_sample(tr: Track, d, frame_idx: int, t_s: float) -> None:
+    """Append detection ``d`` to ``tr`` as a ``detect`` sample."""
+    bbox_dict = {
+        "x1": int(d.bbox[0]),
+        "y1": int(d.bbox[1]),
+        "x2": int(d.bbox[2]),
+        "y2": int(d.bbox[3]),
+    }
+    tr.add_sample(
+        frame_idx, t_s, bbox_dict, float(d.score), "detect", d.label, getattr(d, "model", None)
+    )
+
+
 def associate_detections(
     state: TrackerState,
     dets,
@@ -555,21 +568,7 @@ def associate_detections(
             d = pool_by_di[di]
             tr = state.active[ti]
             tr.last_iou = float(strength) if overlap else None
-            bbox_dict = {
-                "x1": int(d.bbox[0]),
-                "y1": int(d.bbox[1]),
-                "x2": int(d.bbox[2]),
-                "y2": int(d.bbox[3]),
-            }
-            tr.add_sample(
-                frame_idx,
-                t_s,
-                bbox_dict,
-                float(d.score),
-                "detect",
-                d.label,
-                getattr(d, "model", None),
-            )
+            _add_detect_sample(tr, d, frame_idx, t_s)
             state.samples_emitted += 1
             update_best_top(state, d, frame_idx, t_s)
             matches.append((d, tr))
@@ -628,12 +627,6 @@ def associate_detections(
     for di, d in confirmed:
         if di in taken_confirmed:
             continue
-        bbox_dict = {
-            "x1": int(d.bbox[0]),
-            "y1": int(d.bbox[1]),
-            "x2": int(d.bbox[2]),
-            "y2": int(d.bbox[3]),
-        }
         blocker = spawn_blocking_track(state.active, predicted, d, block_contain)
         if blocker is None:
             # J6 · only tracks that existed at frame entry are
@@ -649,15 +642,7 @@ def associate_detections(
             # on a person) gets absorbed into the same track and the
             # majority "person" wins, so no parallel cross-label
             # ghost ever materialises.
-            blocker.add_sample(
-                frame_idx,
-                t_s,
-                bbox_dict,
-                float(d.score),
-                "detect",
-                d.label,
-                getattr(d, "model", None),
-            )
+            _add_detect_sample(blocker, d, frame_idx, t_s)
             blocker.missed_windows = 0
             state.samples_emitted += 1
             update_best_top(state, d, frame_idx, t_s)
@@ -675,15 +660,7 @@ def associate_detections(
             revived.active = True
             revived.end_reason = None
             revived.missed_windows = 0
-            revived.add_sample(
-                frame_idx,
-                t_s,
-                bbox_dict,
-                float(d.score),
-                "detect",
-                d.label,
-                getattr(d, "model", None),
-            )
+            _add_detect_sample(revived, d, frame_idx, t_s)
             state.active.append(revived)
             state.samples_emitted += 1
             update_best_top(state, d, frame_idx, t_s)
@@ -691,9 +668,7 @@ def associate_detections(
             continue
         tid = short_id()
         tr = Track(tid, d.label, frame_idx)
-        tr.add_sample(
-            frame_idx, t_s, bbox_dict, float(d.score), "detect", d.label, getattr(d, "model", None)
-        )
+        _add_detect_sample(tr, d, frame_idx, t_s)
         state.active.append(tr)
         state.samples_emitted += 1
         update_best_top(state, d, frame_idx, t_s)

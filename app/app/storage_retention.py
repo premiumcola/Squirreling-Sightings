@@ -336,6 +336,38 @@ def _log_outcome(retention_days: int, retired: int, preserved: tuple, tl_records
         )
 
 
+def expiry_plan(store, retention_days: int, keep_judged, keep: int, every_days: int) -> tuple:
+    """Everything ``cleanup_old`` would act on, computed without moving a file.
+
+    Returns ``(cutoff, protected, collected)``: ``protected`` counts the
+    judged events and the species proofs, ``collected`` is
+    :func:`_collect_expired`'s tuple. The sweep and its preview
+    (``retention_preview``) both go through here, so the preview cannot
+    promise a different set than the sweep then retires.
+    """
+    if keep_judged is None:
+        keep_judged = keep_judged_events_enabled()
+    judged = judged_event_ids(store.events_dir) if keep_judged else set()
+    # KEIN ABZEICHEN OHNE BELEG. Seit das Sichtungs-Raster aus dem Archiv
+    # abgeleitet wird (species_board.py), nimmt eine Frist einer Art ihr
+    # Abzeichen, sobald deren letzte Aufnahme abläuft — die Erkennung
+    # verschwindet dann, ohne dass jemand etwas falsch gemacht hätte.
+    # Also sind je Art die neuesten Clips (Video vor Standbild, Anzahl
+    # einstellbar) plus einer je Woche unantastbar, genau wie die von Hand
+    # beurteilten: „mindestens die letzten 10 erkennungen der spezies als
+    # video erhalten" und „eins pro woche … vögel aus allen jahreszeiten".
+    # Lokaler Import aus demselben Grund wie bei `trash` in `_retire`:
+    # dieses Modul wird aus `storage` heraus geladen, und eine Kante nach
+    # oben zur Boot-Zeit ist genau die Sorte Kreis, die dieses Projekt
+    # schon zweimal gekostet hat.
+    from .species_board import proof_event_ids
+
+    proof = proof_event_ids(store.events_dir, keep, every_days)
+    cutoff = datetime.now() - timedelta(days=retention_days)
+    collected = _collect_expired(store.events_dir, cutoff, judged | proof)
+    return cutoff, {"judged": len(judged), "proof": len(proof)}, collected
+
+
 def cleanup_old(store, retention_days: int, keep_judged: bool | None = None) -> int:
     """Retire files under ``motion_detection/`` older than
     ``retention_days`` into ``storage/.trash``.
@@ -358,26 +390,8 @@ def cleanup_old(store, retention_days: int, keep_judged: bool | None = None) -> 
     if not store.events_dir.exists():
         log.info("[storage] motion_detection/ not found, nothing to clean")
         return 0
-    if keep_judged is None:
-        keep_judged = keep_judged_events_enabled()
-    judged = judged_event_ids(store.events_dir) if keep_judged else set()
-    # KEIN ABZEICHEN OHNE BELEG. Seit das Sichtungs-Raster aus dem Archiv
-    # abgeleitet wird (species_board.py), nimmt eine Frist einer Art ihr
-    # Abzeichen, sobald deren letzte Aufnahme abläuft — die Erkennung
-    # verschwindet dann, ohne dass jemand etwas falsch gemacht hätte.
-    # Also sind je Art die neuesten Clips (Video vor Standbild, Anzahl
-    # einstellbar) plus einer je Woche unantastbar, genau wie die von Hand
-    # beurteilten: „mindestens die letzten 10 erkennungen der spezies als
-    # video erhalten" und „eins pro woche … vögel aus allen jahreszeiten".
-    # Lokaler Import aus demselben Grund wie bei `trash` in `_retire`:
-    # dieses Modul wird aus `storage` heraus geladen, und eine Kante nach
-    # oben zur Boot-Zeit ist genau die Sorte Kreis, die dieses Projekt
-    # schon zweimal gekostet hat.
-    from .species_board import proof_event_ids
-
     keep, every_days = species_keep_settings()
-    proof = proof_event_ids(store.events_dir, keep, every_days)
-    cutoff = datetime.now() - timedelta(days=retention_days)
+    cutoff, protected, collected = expiry_plan(store, retention_days, keep_judged, keep, every_days)
     log.info(
         "[storage] autoclean: retention=%dd cutoff=%s | eligible: motion snapshots + "
         "event JSON (motion_detection/) | protected: timelapse videos AND their "
@@ -385,13 +399,11 @@ def cleanup_old(store, retention_days: int, keep_judged: bool | None = None) -> 
         "expired files go to storage/.trash (restorable), they are not unlinked",
         retention_days,
         cutoff.strftime("%Y-%m-%d"),
-        len(proof),
+        protected["proof"],
         keep,
         every_days,
     )
-    buckets, preserved_ids, preserved_files, tl_records = _collect_expired(
-        store.events_dir, cutoff, judged | proof
-    )
+    buckets, preserved_ids, preserved_files, tl_records = collected
     retired = _retire(store.root, buckets)
     _log_outcome(retention_days, retired, (preserved_files, len(preserved_ids)), tl_records)
     return retired

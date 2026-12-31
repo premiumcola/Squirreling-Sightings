@@ -15,11 +15,14 @@ every template render, so the markup Flask sends already carries the
 resolved numbers and toggle states — no fetch, no paint-then-repaint,
 and nothing to forget when a category is added.
 
-No accompanying ``GET`` endpoint: nothing would call it. The panel is
-complete when Flask sends the page, and the save path
-(``POST /api/settings/app``) already echoes success — an endpoint whose
-only caller is a future refactor is the same dead surface as
-``POST /api/media/cleanup``'s button that no template renders.
+No ``GET`` endpoint for the panel values: nothing would call it. The
+panel is complete when Flask sends the page, and the save path
+(``POST /api/settings/app``) already echoes success.
+
+The one ``GET`` here is the sweep's dry run,
+``/api/media/cleanup/preview``: before a restored backup of half a year
+is thinned out, the operator reads what a given window would retire —
+per camera, per species, in bytes — without a file moving.
 
 Its own module rather than a few more lines in ``routes/bootstrap/``
 (which had itself outgrown the 500-line ceiling and is now a package) or
@@ -28,9 +31,11 @@ Its own module rather than a few more lines in ``routes/bootstrap/``
 
 from __future__ import annotations
 
-from flask import Blueprint
+from flask import Blueprint, jsonify, request
 
+from .. import app_state
 from ..retention_catalog import panel_groups
+from ..retention_preview import preview_cleanup
 
 bp = Blueprint("retention_panel", __name__)
 
@@ -46,3 +51,25 @@ def inject_retention_groups() -> dict:
     instead of raising.
     """
     return {"retention_groups": panel_groups()}
+
+
+@bp.get("/api/media/cleanup/preview")
+def api_media_cleanup_preview():
+    """Dry run of the retention sweep. Query: ``retention_days`` (default:
+    the configured window), optional ``keep`` and ``every_days`` to try a
+    species rule before saving it. Moves nothing."""
+    from ..maintenance import resolve_retention_days
+
+    try:
+        days = request.args.get("retention_days", type=int)
+        if days is None:
+            days = resolve_retention_days()
+        summary = preview_cleanup(
+            app_state.store,
+            days,
+            keep=request.args.get("keep", type=int),
+            every_days=request.args.get("every_days", type=int),
+        )
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    return jsonify({"ok": True, **summary})

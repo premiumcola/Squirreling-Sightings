@@ -63,6 +63,7 @@ class OpenCVFallbackMixin:
             '+faststart',
             str(out_path),
         ]
+        proc = None
         try:
             proc = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE)
             last_good = frames[0]
@@ -88,6 +89,15 @@ class OpenCVFallbackMixin:
         except Exception as e:
             log.error('[%s] ffmpeg pipe error: %s', self.camera_id, e)
             return False
+        finally:
+            # communicate() does not kill on timeout, and a broken pipe
+            # leaves the child too. A live encoder would keep writing
+            # out_path while the caller's mp4v fallback writes the same
+            # file — so it is killed and reaped before False goes back.
+            if proc is not None and proc.poll() is None:
+                with contextlib.suppress(Exception):
+                    proc.kill()
+                    proc.wait(timeout=5)
 
     def _finalize_motion_clip(self, frames: list, meta: dict, fps: float = 10.0):
         """Save MP4 clip (H.264 via ffmpeg, mp4v fallback), verify, write event JSON, send Telegram."""

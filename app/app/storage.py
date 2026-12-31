@@ -60,6 +60,17 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
+def _unvouched(sidecar: Path, event_id: str, kept: set[str]) -> bool:
+    """No event manifest stands behind ``sidecar`` any more.
+
+    ``kept`` is what purge_orphans' first pass saw; an event recorded
+    while that pass ran is missing from it. Its manifest sits next to the
+    clip, as the sidecar does, so one stat keeps it from losing its fresh
+    tracks.json or best.jpg."""
+    name = f"{event_id}.json"
+    return name not in kept and not sidecar.with_name(name).exists()
+
+
 class EventStore:
     def __init__(self, root: str):
         self.root = Path(root)
@@ -434,8 +445,7 @@ class EventStore:
             # tracks.json" is "<event_id>.tracks"; the event JSON we
             # look for is "<event_id>.json".
             for tp in list(cam_dir.rglob("*.tracks.json")):
-                event_id = tp.stem.removesuffix(".tracks")
-                if f"{event_id}.json" not in kept:
+                if _unvouched(tp, tp.stem.removesuffix(".tracks"), kept):
                     tp.unlink(missing_ok=True)
                     removed += 1
             # Same orphan check for the Telegram-only `.best.jpg`
@@ -443,8 +453,7 @@ class EventStore:
             # `<event_id>.best`, the event JSON we look for is
             # `<event_id>.json`.
             for bp in list(cam_dir.rglob("*.best.jpg")):
-                event_id = bp.stem.removesuffix(".best")
-                if f"{event_id}.json" not in kept:
+                if _unvouched(bp, bp.stem.removesuffix(".best"), kept):
                     bp.unlink(missing_ok=True)
                     removed += 1
         return removed

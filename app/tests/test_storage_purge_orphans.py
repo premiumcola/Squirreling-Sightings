@@ -77,3 +77,25 @@ def test_one_walk_per_pass_not_per_sidecar(store, monkeypatch):
     monkeypatch.setattr(Path, "rglob", counting)
     assert store.purge_orphans() == 30
     assert sorted(patterns) == ["*.best.jpg", "*.json", "*.tracks.json"]
+
+
+def test_event_recorded_mid_purge_keeps_its_sidecars(store, monkeypatch):
+    # The manifest lands after the first pass listed the JSONs but before
+    # the sidecar pass runs — a clip finishing while a rescan is underway.
+    d = _day(store)
+    eid = "20260830-120000-000000"
+    (d / f"{eid}.mp4").write_bytes(b"v")
+    (d / f"{eid}.tracks.json").write_text("{}")
+    (d / f"{eid}.best.jpg").write_bytes(b"j")
+    real = Path.rglob
+
+    def late_manifest(self, pattern):
+        if pattern == "*.tracks.json":
+            rel = f"motion_detection/{CAM}/{DAY}/{eid}.mp4"
+            (d / f"{eid}.json").write_text(json.dumps({"event_id": eid, "video_relpath": rel}))
+        return real(self, pattern)
+
+    monkeypatch.setattr(Path, "rglob", late_manifest)
+    assert store.purge_orphans() == 0
+    assert (d / f"{eid}.tracks.json").exists()
+    assert (d / f"{eid}.best.jpg").exists()

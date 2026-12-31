@@ -167,8 +167,8 @@ class MotionMixin:
             return [], None, False, []
         # Brightness normalisation: scale current frame to match previous mean so that
         # gradual global illumination changes (clouds, day/night) don't produce diff.
-        mean_prev = float(np.mean(self.prev_gray))
-        mean_curr = float(np.mean(gray))
+        mean_prev = cv2.sumElems(self.prev_gray)[0] / self.prev_gray.size
+        mean_curr = cv2.sumElems(gray)[0] / gray.size
         if mean_curr > 1:
             scale = mean_prev / mean_curr
             if 0.5 < scale < 2.0:  # only correct moderate shifts; ignore extreme jumps
@@ -253,7 +253,7 @@ class MotionMixin:
         # rejected. That gap is a small fraction of the one the flat 0.5 %
         # floor opened, but it is not zero and should not be claimed as zero.
         change_floor = max(1, min(int(min_area), int(wl_min_area)))
-        if int(np.sum(thresh > 0)) < change_floor:
+        if cv2.countNonZero(thresh) < change_floor:
             return [], None, False, []
         contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         # Two parallel checks against the same contour set — cheap.

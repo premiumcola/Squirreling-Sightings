@@ -822,10 +822,13 @@
   color: var(--text);
   font-weight: 600;
   cursor: pointer;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
 }
-.close-btn:hover {
-  background: #333333;
+@media (hover: hover) {
+  .close-btn:hover {
+    background: #333333;
+  }
 }
 .log-output {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

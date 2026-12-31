@@ -58,6 +58,21 @@
 .toast-close:hover {
   color: var(--text);
 }
+/* Phones: the floating dock owns the bottom ~90 px, so the stack sits above
+   it instead of on top of it, and spans the width with the same 12 px gutter
+   on both sides (the desktop 360 px cap touched the left screen edge). The
+   fallbacks cover the first paint before the dock tokens resolve. */
+@media (max-width: 768px) {
+  #toastContainer {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: calc(var(--m-dock-bottom-gap, 8px) + var(--m-dock-h, 70px) + 8px);
+    align-items: flex-end;
+  }
+  .toast {
+    max-width: 100%;
+  }
+}
 .toast.toast-out {
   animation: toast-out 0.25s cubic-bezier(0.4, 0, 0.2, 1) both;
 }

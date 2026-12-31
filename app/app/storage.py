@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import storage_retention
 from .scrub_sprite import SPRITE_DIR
+from .storage_paths import event_date_subdir, find_event_json
 
 # The judgement helpers and the retention sweep live in
 # `storage_retention` together — this file only owns the store. They stay
@@ -59,22 +60,6 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
-def event_date_subdir(event_id: str) -> str | None:
-    """Derive the ``YYYY-MM-DD`` date-folder name from an event_id whose
-    first 8 chars are ``YYYYMMDD`` (the standard
-    ``%Y%m%d-%H%M%S-%f`` id format).
-
-    Returns ``None`` for custom / legacy ids that don't start with 8
-    digits, so callers fall back to the camera-root location and nothing
-    breaks. This is the same date folder the mp4/jpg already use, so the
-    event JSON ends up co-located with its media instead of littering
-    the camera root."""
-    head = event_id[:8]
-    if len(head) == 8 and head.isdigit():
-        return f"{head[:4]}-{head[4:6]}-{head[6:8]}"
-    return None
-
-
 class EventStore:
     def __init__(self, root: str):
         self.root = Path(root)
@@ -118,8 +103,8 @@ class EventStore:
         # Co-locate the event JSON with its media in the date subfolder
         # (motion_detection/<cam>/<YYYY-MM-DD>/<event_id>.json) instead
         # of littering the camera root. Falls back to the camera root for
-        # custom/legacy ids whose first 8 chars aren't YYYYMMDD. Reads all
-        # use rglob(), so both locations resolve during the transition.
+        # custom/legacy ids whose first 8 chars aren't YYYYMMDD. Reads go
+        # through find_event_json, which probes both locations.
         cam_dir = self._cam_dir(camera_id)
         subdir = event_date_subdir(event_id)
         if subdir is not None:
@@ -132,17 +117,16 @@ class EventStore:
         return path
 
     def get_event(self, camera_id: str, event_id: str) -> dict | None:
-        cam_dir = self.camera_dir(camera_id)
-        matches = list(cam_dir.rglob(f"{event_id}.json"))
-        if not matches:
+        path = find_event_json(self.camera_dir(camera_id), event_id)
+        if path is None:
             return None
         try:
-            return json.loads(matches[0].read_text(encoding="utf-8"))
+            return json.loads(path.read_text(encoding="utf-8"))
         except Exception as e:
             # Returning None silently was hiding malformed event JSON
             # from operators — surface it once so a corrupted file
             # gets a clear signal in `docker logs`.
-            log.warning("[storage] malformed event JSON %s: %s", matches[0], e)
+            log.warning("[storage] malformed event JSON %s: %s", path, e)
             return None
 
     def find_event_anywhere(self, event_id: str) -> dict | None:
@@ -155,24 +139,23 @@ class EventStore:
         for cam_dir in self.events_dir.iterdir():
             if not cam_dir.is_dir():
                 continue
-            matches = list(cam_dir.rglob(f"{event_id}.json"))
-            if not matches:
+            path = find_event_json(cam_dir, event_id)
+            if path is None:
                 continue
             try:
-                payload = json.loads(matches[0].read_text(encoding="utf-8"))
+                payload = json.loads(path.read_text(encoding="utf-8"))
                 payload.setdefault("camera_id", cam_dir.name)
                 return payload
             except Exception as e:
-                log.warning("[storage] malformed event JSON %s: %s", matches[0], e)
+                log.warning("[storage] malformed event JSON %s: %s", path, e)
                 continue
         return None
 
     def update_event(self, camera_id: str, event_id: str, payload: dict) -> bool:
-        cam_dir = self.camera_dir(camera_id)
-        matches = list(cam_dir.rglob(f"{event_id}.json"))
-        if not matches:
+        path = find_event_json(self.camera_dir(camera_id), event_id)
+        if path is None:
             return False
-        _atomic_write_text(matches[0], json.dumps(payload, ensure_ascii=False, indent=2))
+        _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
         return True
 
     def delete_event_by_id(self, camera_id: str, event_id: str) -> bool:
@@ -329,10 +312,9 @@ class EventStore:
     def delete_event(self, camera_id: str, event_id: str) -> dict:
         """Delete event JSON and its snapshot/video file. Returns info about what was deleted."""
         cam_dir = self.camera_dir(camera_id)
-        matches = list(cam_dir.rglob(f"{event_id}.json"))
+        json_path = find_event_json(cam_dir, event_id)
         event = None
-        if matches:
-            json_path = matches[0]
+        if json_path is not None:
             try:
                 event = json.loads(json_path.read_text(encoding="utf-8"))
             except Exception as e:

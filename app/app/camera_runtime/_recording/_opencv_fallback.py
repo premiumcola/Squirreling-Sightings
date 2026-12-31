@@ -292,6 +292,8 @@ class OpenCVFallbackMixin:
         }
         if encode_error:
             event["encode_error"] = encode_error
+        if meta.get("continues_event_id"):
+            event["continues_event_id"] = meta["continues_event_id"]
 
         # F06 first-since marker — runs BEFORE add_event so the first
         # write of the JSON already carries it.

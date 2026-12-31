@@ -15,6 +15,7 @@ from .._consts import log
 # ``...media_encode`` resolves to app.app.media_encode.
 from ._finalize import FinalizeClipMixin
 from ._preroll import resolve_pre_motion_seconds
+from ._rolls import resolve_clip_max_seconds
 from ._stages import (
     STAGE_QUEUED,
     STAGE_RECORDING,
@@ -25,6 +26,10 @@ from ._stages import (
 #: Stderr lines kept per recording. Enough to explain a failure, small
 #: enough that a chatty stream cannot grow the process's memory.
 _STDERR_KEEP = 40
+
+
+# How long the recorder may run past clip_max before ffmpeg ends itself.
+_RECORDER_GRACE_S = 15
 
 
 def drain_ffmpeg_stderr(proc, camera_id: str, *, keep: int = _STDERR_KEEP) -> None:
@@ -138,6 +143,11 @@ class FfmpegClipMixin(FinalizeClipMixin):
             "recording_settings": self._build_recording_settings_snapshot(),
             "provenance": self._build_provenance_snapshot(),
         }
+        # A follow-up clip cut at clip_max says which clip it continues
+        # (_recording_step._cut_running_clip); finalize updates this stub
+        # in place, so the link survives to the finished event.
+        if meta.get("continues_event_id"):
+            event["continues_event_id"] = meta["continues_event_id"]
         # The ffmpeg stream-copy path (this caller) starts the encoder at
         # trigger time — no in-memory pre-buffer covers the gap between
         # "motion confirmed" and "ffmpeg connected". Whatever pre-roll
@@ -189,6 +199,12 @@ class FfmpegClipMixin(FinalizeClipMixin):
             'copy',
             '-movflags',
             '+frag_keyframe+empty_moov',
+            # Safety net only: the capture loop cuts every clip at
+            # clip_max (see _recording_step._cut_running_clip). Should that
+            # loop stall, the recorder still ends by itself shortly after
+            # instead of growing one file until the disk is full.
+            '-t',
+            str(resolve_clip_max_seconds(self.global_cfg) + _RECORDER_GRACE_S),
             str(raw_path),
         ]
         try:

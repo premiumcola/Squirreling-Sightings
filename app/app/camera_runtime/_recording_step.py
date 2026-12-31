@@ -8,7 +8,11 @@ from pathlib import Path
 from ..settings._consts import BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT, BIRD_SPECIES_VIDEO_CAP_DEFAULT
 from ..species_video_count import confirmed_video_count, last_video_time, period_index, stamp_video
 from ._clip_tally import ClipTally, rank_headline_species
-from ._recording._rolls import record_post_roll, resolve_post_motion_seconds
+from ._recording._rolls import (
+    record_post_roll,
+    resolve_clip_max_seconds,
+    resolve_post_motion_seconds,
+)
 from ._consts import _FFMPEG_AVAILABLE, MIN_LIVE_SEGMENT_S, log
 
 
@@ -49,8 +53,7 @@ class RecordingStepMixin:
         # motion frames), so a rate counted here understates the loop the
         # tracker ticks in — see _cadence.py.
         # Clip boundary knobs (configurable).
-        _proc = self.global_cfg.get("processing") or {}
-        _clip_max = int(_proc.get("clip_max_duration_s", 120))
+        _clip_max = resolve_clip_max_seconds(self.global_cfg)
         _post_tail = resolve_post_motion_seconds(self.cfg, self.global_cfg)
         # Feed whichever pre-roll buffer this recording backend actually
         # uses, every tick, motion or not — a trigger can fire on ANY
@@ -64,9 +67,14 @@ class RecordingStepMixin:
             self._pre_buffer.append((proc_frame.copy(), time.time()))
 
         if has_motion:
+            continues = None
+            if self._recording and self._clip_age(now_dt) >= _clip_max:
+                continues = self._cut_running_clip(now_dt, _clip_max)
+            # After the cut: closing a clip clears the motion stamp, and the
+            # follow-up needs it or its first quiet tick ends it at once.
             self._last_motion_ts = now_dt
             if not self._recording and self._start_clip(
-                now_dt, labels, detections, drawn, effective_bbox, cooldown
+                now_dt, labels, detections, drawn, effective_bbox, cooldown, continues=continues
             ):
                 return True
             if self._recording:
@@ -78,6 +86,31 @@ class RecordingStepMixin:
             self._absorb_clip_frame(detections, now_dt)  # before the close
             self._advance_clip(proc_frame, now_dt, labels, detections, _post_tail, _clip_max)
         return False
+
+    def _clip_age(self, now_dt) -> float:
+        started = self._rec_start_time
+        return (now_dt - started).total_seconds() if started else 0.0
+
+    def _cut_running_clip(self, now_dt, clip_max: int) -> str | None:
+        """Close a clip that reached ``clip_max`` while motion goes on,
+        and return its event id for the follow-up clip to point back to.
+
+        The motion arm used to have no length check at all — only the
+        no-motion arm closed clips — so a busy feeder or a long visit
+        recorded one ever-growing file until the motion paused. Now the
+        clip is cut at the cap and the same tick opens a follow-up —
+        „Folge-Clip sofort" (Roman, 31.12.2026): nothing of a long scene
+        is lost, it just lies in several clips.
+        """
+        event_id = (self._rec_event_meta or {}).get("event_id")
+        log.info(
+            "[cam:%s] Clip %s nach %d s geschnitten — Bewegung hält an, Folge-Clip startet",
+            self.camera_id,
+            event_id,
+            clip_max,
+        )
+        self._close_clip(0.0, self._clip_age(now_dt))
+        return event_id
 
     def _absorb_clip_frame(self, detections: list, now_dt) -> None:
         """Fold one analysis tick into the in-flight clip's aggregate.
@@ -220,9 +253,20 @@ class RecordingStepMixin:
         )
 
     def _start_clip(
-        self, now_dt, labels: list, detections: list, drawn, effective_bbox, cooldown: int
+        self,
+        now_dt,
+        labels: list,
+        detections: list,
+        drawn,
+        effective_bbox,
+        cooldown: int,
+        continues: str | None = None,
     ) -> bool:
         """Open a new recording session if the cooldown allows it.
+
+        ``continues`` is the event id of a clip just cut at ``clip_max``
+        while the motion went on: the follow-up skips the cooldown (the
+        scene never ended) and records which clip it continues.
 
         Returns True when the caller must ``continue`` — either every
         detection landed in a ``save_video: false`` zone, or this
@@ -232,8 +276,10 @@ class RecordingStepMixin:
         """
         has_person = "person" in labels
         elapsed = (now_dt - self.last_event_at).total_seconds()
-        if has_person or elapsed >= cooldown:
+        if continues or has_person or elapsed >= cooldown:
             rec_meta = self._build_event_meta(now_dt, labels, detections, drawn, effective_bbox)
+            if continues:
+                rec_meta["continues_event_id"] = continues
             # Zone trigger flag: if every detection in
             # this event sits in a zone with save_video
             # turned off, skip recording entirely. Cheap
@@ -350,46 +396,53 @@ class RecordingStepMixin:
         # der Mitschnitt ohne einen einzigen Keyframe enden (siehe _consts).
         min_live = MIN_LIVE_SEGMENT_S if self._ffmpeg_proc is not None else 0.0
         if (since_last >= post_tail and since_start >= min_live) or since_start >= clip_max:
-            if self._rec_corrupt_frames > 5:
-                log.warning(
-                    "[%s] %d corrupt frames rejected in this clip",
-                    self.camera_id,
-                    self._rec_corrupt_frames,
-                )
-            # Gemessen, nicht eingestellt: so viel Nachlauf hat DIESER Clip.
-            record_post_roll(self._rec_event_meta, since_last)
-            if self._ffmpeg_proc is not None:
-                # ffmpeg mode: stop subprocess + queue re-encode.
-                # _stop_ffmpeg_and_queue_reencode snapshots
-                # _rec_event_meta — whole_clip and all — BEFORE the
-                # reset below clears it, so the finalise thread carries
-                # the completed aggregate off with it.
-                self._stop_ffmpeg_and_queue_reencode()
-                self._recording = False
-                self._rec_start_time = None
-                self._last_motion_ts = None
-                self._rec_event_meta = None
-                self._clip_tally = None
-                self._rec_corrupt_frames = 0
-            else:
-                # OpenCV fallback: finalize from frame buffer
-                frames_snap = self._rec_frames[:]
-                meta_snap = self._rec_event_meta
-                measured_fps = (
-                    max(5.0, min(30.0, len(frames_snap) / since_start))
-                    if since_start > 0.5
-                    else (self._main_fps or 10.0)
-                )
-                self._recording = False
-                self._rec_frames = []
-                self._rec_start_time = None
-                self._last_motion_ts = None
-                self._rec_event_meta = None
-                self._clip_tally = None
-                self._rec_corrupt_frames = 0
-                if meta_snap and len(frames_snap) >= 3:
-                    threading.Thread(
-                        target=self._finalize_motion_clip,
-                        args=(frames_snap, meta_snap, measured_fps),
-                        daemon=True,
-                    ).start()
+            self._close_clip(since_last, since_start)
+
+    def _close_clip(self, since_last: float, since_start: float) -> None:
+        """End the running clip: stop ffmpeg (or hand the OpenCV frames
+        to the finaliser) and reset the recording state. Shared by the
+        tail end (:meth:`_advance_clip`) and the cut at ``clip_max``
+        while motion continues (:meth:`_cut_running_clip`)."""
+        if self._rec_corrupt_frames > 5:
+            log.warning(
+                "[%s] %d corrupt frames rejected in this clip",
+                self.camera_id,
+                self._rec_corrupt_frames,
+            )
+        # Gemessen, nicht eingestellt: so viel Nachlauf hat DIESER Clip.
+        record_post_roll(self._rec_event_meta, since_last)
+        if self._ffmpeg_proc is not None:
+            # ffmpeg mode: stop subprocess + queue re-encode.
+            # _stop_ffmpeg_and_queue_reencode snapshots
+            # _rec_event_meta — whole_clip and all — BEFORE the
+            # reset below clears it, so the finalise thread carries
+            # the completed aggregate off with it.
+            self._stop_ffmpeg_and_queue_reencode()
+            self._recording = False
+            self._rec_start_time = None
+            self._last_motion_ts = None
+            self._rec_event_meta = None
+            self._clip_tally = None
+            self._rec_corrupt_frames = 0
+        else:
+            # OpenCV fallback: finalize from frame buffer
+            frames_snap = self._rec_frames[:]
+            meta_snap = self._rec_event_meta
+            measured_fps = (
+                max(5.0, min(30.0, len(frames_snap) / since_start))
+                if since_start > 0.5
+                else (self._main_fps or 10.0)
+            )
+            self._recording = False
+            self._rec_frames = []
+            self._rec_start_time = None
+            self._last_motion_ts = None
+            self._rec_event_meta = None
+            self._clip_tally = None
+            self._rec_corrupt_frames = 0
+            if meta_snap and len(frames_snap) >= 3:
+                threading.Thread(
+                    target=self._finalize_motion_clip,
+                    args=(frames_snap, meta_snap, measured_fps),
+                    daemon=True,
+                ).start()

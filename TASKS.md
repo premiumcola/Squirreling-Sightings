@@ -245,8 +245,8 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
 
 ### Hoch
 
-- [?] **PF-01 · Clip-Höchstlänge greift nicht, solange Bewegung anhält** [Datenfluss] — `app/app/camera_runtime/_recording_step.py:53-79` · `app/app/camera_runtime/_recording/_ffmpeg_clip.py:~180-195` · `app/app/detection_confirmer.py`
-      → Ein Helfer `_close_clip` schließt den Clip auch bei laufender Bewegung, sobald `clip_max` erreicht ist; Absicherung `-t clip_max+15` im Recorder-ffmpeg; Stub-Test mit Dauerbewegung. **Frage an Roman:** nach dem Schnitt sofort einen Folge-Clip öffnen oder erst bei neuer Bewegung wieder aufnehmen?
+- [x] **PF-01 · Clip-Höchstlänge greift nicht, solange Bewegung anhält** [Datenfluss] — `app/app/camera_runtime/_recording_step.py:53-79` · `app/app/camera_runtime/_recording/_ffmpeg_clip.py:~180-195` · `app/app/detection_confirmer.py`
+      → Ein Helfer `_close_clip` schließt den Clip auch bei laufender Bewegung, sobald `clip_max` erreicht ist; Absicherung `-t clip_max+15` im Recorder-ffmpeg; Stub-Test mit Dauerbewegung. **Roman 31.12.: „Folge-Clip sofort“** — erledigt: Schnitt bei `clip_max`, Folge-Clip im selben Takt ohne Cooldown, `continues_event_id` verweist auf den Vorgänger, Recorder endet spätestens `clip_max+15` s.
 
 ### Mittel
 
@@ -273,7 +273,7 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
 - [ ] **PF-12 · Rund 250 Hover-Regeln ohne (hover: hover)-Schutz** [Design] — app/web/static/css/ (quer durch fast alle Teil-Dateien)
       → Datei für Datei in eigenen Commits hinter @media (hover: hover) setzen, beginnend bei Dock, Kamerakacheln und Mediathek, jeweils mit Sichtprüfung.
 - [?] **PF-13 · Statusleisten-Farbe ist cremefarben, die App ist dunkel** [Design] — `app/web/templates/index.html`
-      → `theme-color` im HTML auf das dunkle App-Schwarz, `background_color` im Manifest für den Startbildschirm cremefarben lassen. **Frage an Roman:** Statusleiste dunkel wie die App oder cremefarben wie bisher?
+      → `theme-color` im HTML auf das dunkle App-Schwarz, `background_color` im Manifest für den Startbildschirm cremefarben lassen. **Frage an Roman:** Statusleiste dunkel wie die App oder cremefarben wie bisher? **Roman 31.12.: erst Renderings und Konzeptansichten** — in Arbeit.
 - [ ] **PF-14 · Viele Tippflächen noch unter 44 px** [Design] — z. B. .small-btn (34 px), Einstellungszeilen (36-41 px hoch), diverse Symbolknöpfe
       → Tippflächen per unsichtbarer Vergrößerung (::after mit inset -Xpx) erweitern statt die Knöpfe sichtbar zu vergrößern; pro Bereich ein Commit.
 - [ ] **PF-15 · Frame-Reader wandelt jedes empfangene Bild in BGR um, auch wenn es niemand abholt** [Datenfluss] — `app/app/camera_runtime/_frame_reader.py:~240-265`

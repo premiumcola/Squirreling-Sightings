@@ -23,6 +23,15 @@ IST.
 
 from __future__ import annotations
 
+from ._stages import DEFAULT_CLIP_MAX_S
+
+
+def resolve_clip_max_seconds(global_cfg: dict) -> int:
+    """`processing.clip_max_duration_s` — die Höchstlänge, an der die
+    Aufnahmeschleife schneidet und der Recorder spätestens selbst endet."""
+    proc = (global_cfg or {}).get("processing") or {}
+    return int(proc.get("clip_max_duration_s", DEFAULT_CLIP_MAX_S))
+
 
 def resolve_post_motion_seconds(cam_cfg: dict, global_cfg: dict) -> float:
     """0 oder leer an der Kamera heißt „globalen Wert erben" — dieselbe

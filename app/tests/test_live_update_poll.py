@@ -1,8 +1,10 @@
 """The 3 s camera-status poll must not run when nobody can see it.
 
 `/api/cameras` makes the server assemble the effective config plus every
-runtime's status. The poll fired regardless of a background tab and
-stacked a second request on top of a slow first one.
+runtime's status. The poll fired regardless of a background tab, stacked
+a second request on top of a slow first one, and fetched
+`/api/system/telegram` on every round for a status strip that sits
+hidden in the cam-edit Alerting tab nearly all of the time.
 """
 
 from __future__ import annotations
@@ -64,3 +66,22 @@ def test_a_slow_round_is_not_stacked_and_the_next_one_still_runs():
         """
     )
     assert out == {"whileOut": 1, "after": 2}
+
+
+def test_the_alert_strip_is_fetched_only_while_it_is_shown():
+    out = _js(
+        _SETUP
+        + """
+        document.hidden = false;
+        const hidden = m._liveTick();
+        release();
+        await hidden;
+        const whileHidden = count('/api/system/telegram');
+        stripRects = [{}];
+        const shown = m._liveTick();
+        release();
+        await shown;
+        console.log(JSON.stringify({ whileHidden, whileShown: count('/api/system/telegram') }));
+        """
+    )
+    assert out == {"whileHidden": 0, "whileShown": 1}

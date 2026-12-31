@@ -63,7 +63,11 @@ export async function _liveTick() {
     // Erkennung + Alerting status strips refresh on every tick.
     // Both are direct named imports since stages 8 + 17.
     _renderGlobalStatusRows();
-    _renderAlertStatusStrip();
+    // The Alerting strip sits in static cam-edit markup and stays in
+    // the DOM, display:none, unless that tab is open. Only then is its
+    // /api/system/telegram round trip worth anything; opening the
+    // editor hydrates it once on its own (camedit/edit-panel.js).
+    if (byId('alertStatusStrip')?.getClientRects().length) _renderAlertStatusStrip();
   } catch {
     /* silent */
   } finally {

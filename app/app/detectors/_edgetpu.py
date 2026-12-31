@@ -16,6 +16,7 @@ tflite parse path unchanged — only the interpreter construction differs.
 from __future__ import annotations
 
 import logging
+import platform
 
 log = logging.getLogger(__name__)
 
@@ -38,10 +39,21 @@ log = logging.getLogger(__name__)
 # Override per stage with `prefer_cpu: false` in the processing config.
 _CLASSIFIER_CPU_NOTE = "second-stage classifiers default to CPU; see comment above"
 
-# libedgetpu ships under a different filename per platform. Linux is the
-# only one that matters for the container; the others keep a dev machine
-# from silently falling through to CPU.
-_DELEGATE_LIBS = ("libedgetpu.so.1", "libedgetpu.1.dylib", "edgetpu.dll")
+# libedgetpu ships under a different filename per platform — the same
+# table pycoral uses. Only the current platform's name is tried: walking
+# all three on Linux logged the LAST miss ("edgetpu.dll: cannot open
+# shared object file") and buried the real libedgetpu.so.1 error, which
+# sent the 2026-12-31 Coral outage looking for a missing library.
+_DELEGATE_LIBS = {
+    "Linux": "libedgetpu.so.1",
+    "Darwin": "libedgetpu.1.dylib",
+    "Windows": "edgetpu.dll",
+}
+
+
+def delegate_lib_name() -> str:
+    """libedgetpu's filename on this platform (Linux name as fallback)."""
+    return _DELEGATE_LIBS.get(platform.system(), _DELEGATE_LIBS["Linux"])
 
 
 def make_delegate_interpreter(model_path: str, device: str | None = None):
@@ -62,24 +74,16 @@ def make_delegate_interpreter(model_path: str, device: str | None = None):
         log.warning("[det] tflite-runtime nicht importierbar für EdgeTPU-Delegate: %s", e)
         return None
     options = {"device": device} if device else {}
-    last_error: Exception | None = None
-    for lib in _DELEGATE_LIBS:
-        try:
-            delegate = tflite.load_delegate(lib, options)
-        except Exception as e:
-            last_error = e
-            continue
-        try:
-            interp = tflite.Interpreter(model_path=model_path, experimental_delegates=[delegate])
-            interp.allocate_tensors()
-            return interp
-        except Exception as e:
-            # Library resolved but the TPU refused the model — trying the
-            # remaining names would hit the same device, so stop here.
-            last_error = e
-            break
-    # Actionable: the model IS edgetpu-compiled, so the operator expects
-    # the TPU. Surface why it did not engage instead of dropping to CPU
-    # silently — that silence is what hid an idle stick for months.
-    log.warning("[det] EdgeTPU-Delegate nicht verfügbar (%s): %s", model_path, last_error)
-    return None
+    lib = delegate_lib_name()
+    try:
+        delegate = tflite.load_delegate(lib, options)
+        interp = tflite.Interpreter(model_path=model_path, experimental_delegates=[delegate])
+        interp.allocate_tensors()
+        return interp
+    except Exception as e:
+        # Actionable: the model IS edgetpu-compiled, so the operator
+        # expects the TPU. Surface why it did not engage instead of
+        # dropping to CPU silently — that silence is what hid an idle
+        # stick for months.
+        log.warning("[det] EdgeTPU-Delegate nicht verfügbar (%s, %s): %s", model_path, lib, e)
+        return None

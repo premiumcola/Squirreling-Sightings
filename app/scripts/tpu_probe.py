@@ -33,7 +33,9 @@ import time
 from pathlib import Path
 
 MODELS_DIR = Path("/app/models")
-DELEGATE_LIBS = ("libedgetpu.so.1", "libedgetpu.1.dylib", "edgetpu.dll")
+# The probe only runs inside the (Linux) container; the app picks the
+# name per platform in detectors/_edgetpu.py.
+DELEGATE_LIB = "libedgetpu.so.1"
 
 
 def _versions() -> None:
@@ -64,15 +66,10 @@ def _probe(tflite, model: Path) -> tuple[bool, str, float]:
     """Load `model` on the TPU and try ONE inference. Returns (ok, note, ms)."""
     import numpy as np
 
-    delegate = None
-    for lib in DELEGATE_LIBS:
-        try:
-            delegate = tflite.load_delegate(lib)
-            break
-        except Exception:
-            continue
-    if delegate is None:
-        return False, "kein Delegate ladbar (kein Coral sichtbar?)", 0.0
+    try:
+        delegate = tflite.load_delegate(DELEGATE_LIB)
+    except Exception as e:
+        return False, f"load_delegate({DELEGATE_LIB}): {e} (kein Coral sichtbar?)", 0.0
 
     try:
         interp = tflite.Interpreter(model_path=str(model), experimental_delegates=[delegate])

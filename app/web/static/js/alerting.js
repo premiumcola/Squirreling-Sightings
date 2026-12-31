@@ -412,14 +412,6 @@ window._updateAlarmProfileHint = function () {
   hint.textContent = _ALARM_PROFILE_HINTS[sel.value] || '';
 };
 
-// live-update.js refreshes _renderAlertStatusStrip every 3 s while the
-// strip is on screen, through this bridge — kept as window.X so
-// live-update can stay agnostic about the alerting module's layout.
-// (Direct named import is also possible but the bridge means
-// live-update doesn't need a re-edit when alerting itself changes
-// shape.)
-window._renderAlertStatusStrip = _renderAlertStatusStrip;
-
 // B2 · re-evaluate the matrix lock state whenever the Erkennung object-
 // filter changes (a pill is toggled). detection-objectfilter.js dispatches
 // this event; using an event (not an import) avoids a module cycle. Wired

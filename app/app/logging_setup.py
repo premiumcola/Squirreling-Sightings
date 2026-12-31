@@ -196,11 +196,6 @@ class BurstRateLimitFilter(logging.Filter):
                     del self._state[key]
 
 
-# Backwards-compat alias — older import sites (if any) referenced the
-# previous class name. The new behaviour subsumes the old.
-RateLimitFilter = BurstRateLimitFilter
-
-
 class _TelegramPollingFilter(logging.Filter):
     """Tames the ``telegram.ext.Updater`` poll-loop error chatter.
 

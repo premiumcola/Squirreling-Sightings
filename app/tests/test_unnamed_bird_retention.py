@@ -67,7 +67,10 @@ def test_ohne_speichern_bleibt_die_bisherige_frist(archive, caplog):
     cleanup_old(EventStore(str(root)), 365)
     assert "vogel_alt" in _ids(root)
     assert UNNAMED_BIRD_KEY not in runtime
-    assert "verkürzt" in caplog.text
+    # Names the row it is about: "Aufbewahrung von 365 auf 60 Tage" read as
+    # if every clip were to go after 60 days.
+    assert "Vögel ohne Art: Frist von 365 auf 60 Tage verkürzt" in caplog.text
+    assert "Mediathek-Verwaltung" in caplog.text
 
 
 def test_nach_dem_speichern_gehen_nur_die_alten_ohne_art(archive):

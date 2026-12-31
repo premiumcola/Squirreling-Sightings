@@ -272,6 +272,14 @@ def acknowledge_window(days: int, key: str = ENFORCED_KEY) -> None:
     record_enforced_days(days, key)
 
 
+def _window_label(key: str) -> str:
+    """What the panel calls the window guarded under ``key``."""
+    from .retention_catalog import RETENTION_GROUPS
+
+    rows = (row for group in RETENTION_GROUPS for row in group.rows)
+    return next((row.label for row in rows if row.runtime_key == key), key)
+
+
 def nightly_window(resolved: int, baseline: int, key: str = ENFORCED_KEY) -> int:
     """The window the *unattended* sweep may act on.
 
@@ -279,9 +287,9 @@ def nightly_window(resolved: int, baseline: int, key: str = ENFORCED_KEY) -> int
     ``config.yaml`` number, i.e. what the sweep enforced before
     settings.json entered the resolution order. A smaller window deletes
     strictly more, so it is announced and NOT acted on — the sweep keeps
-    the previous, wider window until the operator confirms the new one
-    with "Jetzt bereinigen". The warning repeats every night until then,
-    which is the point: a pending narrowing must stay visible.
+    the previous, wider window until the operator confirms the new one by
+    saving the "Mediathek-Verwaltung" form. The warning names the row and
+    repeats every night until then: a pending narrowing must stay visible.
 
     ``key`` — see :func:`enforced_days`.
     """
@@ -291,14 +299,13 @@ def nightly_window(resolved: int, baseline: int, key: str = ENFORCED_KEY) -> int
             record_enforced_days(resolved, key)
         return resolved
     log.warning(
-        "[storage] Aufbewahrung von %d auf %d Tage verkürzt — die nächtliche "
-        "Bereinigung würde %d zusätzliche Tage entfernen. Sie läuft weiter mit %d "
-        "Tagen; bestätige die %d Tage mit „Jetzt bereinigen“ in der Mediathek.",
+        "[storage] %s: Frist von %d auf %d Tage verkürzt, noch nicht aktiv. Die "
+        "nächtliche Bereinigung läuft weiter mit %d Tagen, bis die neue Frist unter "
+        "„Mediathek-Verwaltung“ gespeichert ist.",
+        _window_label(key),
         previous,
         resolved,
-        previous - resolved,
         previous,
-        resolved,
     )
     return previous
 

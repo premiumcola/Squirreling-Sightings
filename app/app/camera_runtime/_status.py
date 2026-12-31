@@ -58,7 +58,12 @@ class StatusMixin:
     def snapshot_jpeg(self, quality=88):
         """Thread-safe snapshot encoder. Reads only from shared frame buffers.
         Priority: sub-stream clean frame → annotated main-stream frame → raw main-stream frame.
-        All three live in self.lock — safe to call from multiple HTTP threads concurrently."""
+        All three live in self.lock — safe to call from multiple HTTP threads concurrently.
+
+        Each buffer is encoded once per quality: every MJPEG viewer and
+        snapshot poll that sees the same frame object gets the same bytes
+        object back. The loops assign a fresh array per frame and never
+        draw into a stored one, so no copy is needed before encoding."""
         with self.lock:
             frame = (
                 self._preview_frame
@@ -67,9 +72,16 @@ class StatusMixin:
             )
             if frame is None:
                 return None
-            frame = frame.copy()  # copy under lock so encoding happens outside
+            cached = self._snapshot_jpeg_cache.get(quality)
+            if cached is not None and cached[0] is frame:
+                return cached[1]
         ok, buf = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
-        return buf.tobytes() if ok else None
+        if not ok:
+            return None
+        data = buf.tobytes()
+        with self.lock:
+            self._snapshot_jpeg_cache[quality] = (frame, data)
+        return data
 
     def snapshot_jpeg_hires(self, quality=92):
         """Like `snapshot_jpeg` but never falls back to the sub-stream

@@ -164,6 +164,10 @@ class CameraRuntime(
         # reads this to verify the sub-stream candidate is fresh enough to
         # serve as Coral inference input.
         self._preview_frame_ts: float = 0.0
+        # quality → (source buffer, JPEG bytes) of the last snapshot_jpeg
+        # encode. The buffers above are replaced, never written in place,
+        # so an identical object means identical pixels.
+        self._snapshot_jpeg_cache: dict = {}
         # ── Threading ────────────────────────────────────────────────────────
         self.running = False
         self.thread = None

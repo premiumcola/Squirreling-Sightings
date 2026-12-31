@@ -22,10 +22,10 @@ from app.storage import EventStore
 from app.storage_retention import cleanup_old
 
 
-def _event(root, eid, *, days_old, species=None, cam="cam_a", size=1):
+def _event(root, eid, *, days_old, species=None, cam="cam_a", size=1, labels=("motion",)):
     d = root / "motion_detection" / cam / "2026-08-01"
     d.mkdir(parents=True, exist_ok=True)
-    payload = {"event_id": eid, "camera_id": cam, "labels": ["motion"]}
+    payload = {"event_id": eid, "camera_id": cam, "labels": list(labels)}
     if species:
         payload["bird_species"] = species
         payload["time"] = f"2026-08-01T{int(eid[-2:]) % 24:02d}:00:00"
@@ -83,6 +83,14 @@ def test_eine_andere_regel_laesst_sich_vorher_durchrechnen(archive):
     summary = preview_cleanup(EventStore(str(archive)), 7, keep=3)
     assert summary["keep"] == 3
     assert summary["per_species"]["Elster"] == 9
+
+
+def test_voegel_ohne_art_stehen_als_eigene_gruppe(archive):
+    """Kein Art-Beleg schützt sie — Roman soll sie vor dem Aussortieren sehen."""
+    _event(archive, "vogel_00", days_old=90, labels=("bird",))
+    summary = preview_cleanup(EventStore(str(archive)), 7)
+    assert summary["per_species"]["Vogel ohne Art"] == 1
+    assert summary["per_species"]["ohne Art"] == 1
 
 
 def test_ein_fenster_unter_einem_tag_wird_abgelehnt(archive):

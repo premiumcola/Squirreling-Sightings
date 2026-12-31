@@ -148,7 +148,8 @@ RETENTION_GROUPS: tuple[RetentionGroup, ...] = (
                 section="storage",
                 field="retention_days",
                 label="Bewegungs-Clips",
-                hint="Videos, Schnappschüsse und Metadaten der Bewegungserkennung",
+                hint="Videos, Schnappschüsse und Metadaten der Bewegungserkennung · "
+                "die Belege je Art und bestätigte Clips bleiben auch darüber hinaus",
                 group="kamera",
                 default=MOTION_FALLBACK_DAYS,
                 minimum=1,

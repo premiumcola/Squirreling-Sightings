@@ -26,16 +26,24 @@ def _size(path: Path) -> int:
         return 0
 
 
-def _species_of(event_id: str, paths: list) -> str:
-    """The event's ``bird_species`` from its JSON among ``paths``, or ``""``."""
+def _group_of(event_id: str, paths: list) -> str:
+    """The event's species, else „Vogel ohne Art" for a bird the
+    classifier could not name, else „ohne Art". The middle group is
+    called out because no species rule protects it: „ich will auch
+    videos von vögeln über jahre sammeln"."""
     for path in paths:
         if path.name == f"{event_id}.json":
             try:
                 payload = json.loads(path.read_text(encoding="utf-8")) or {}
             except (OSError, ValueError):
-                return ""
-            return str(payload.get("bird_species") or "").strip()
-    return ""
+                break
+            species = str(payload.get("bird_species") or "").strip()
+            if species:
+                return species
+            if "bird" in (payload.get("labels") or []):
+                return "Vogel ohne Art"
+            break
+    return "ohne Art"
 
 
 def _total(events_dir: Path) -> dict:
@@ -53,8 +61,8 @@ def _tally(buckets: dict) -> tuple:
             row["events"] += 1
             row["files"] += len(paths)
             row["bytes"] += size
-        species = _species_of(event_id, paths) or "ohne Art"
-        per_species[species] = per_species.get(species, 0) + 1
+        group = _group_of(event_id, paths)
+        per_species[group] = per_species.get(group, 0) + 1
     return retire, per_camera, per_species
 
 

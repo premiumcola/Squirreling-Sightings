@@ -15,6 +15,7 @@ raises loses the job for the rest of the process lifetime.
 from __future__ import annotations
 
 import time
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
@@ -231,9 +232,13 @@ class JobsMixin:
                 return
             now = time.time()
             state = ss.runtime_get("system_state") or {}
+            before = deepcopy(state)
             for cam_id, rt in (self.runtimes or {}).items():
                 self._watch_camera(cam_id, rt, state, now)
-            ss.runtime_set("system_state", state)
+            # runtime_set is a full settings.json rewrite plus backup
+            # rotation; a quiet tick must not cost one every minute.
+            if state != before:
+                ss.runtime_set("system_state", state)
             self._watch_storage(ss, now)
         except Exception as e:
             log.error("[tg] watchdog failed: %s", e)

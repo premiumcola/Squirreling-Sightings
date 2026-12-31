@@ -66,6 +66,12 @@ export function openLiveView(camId, camName) {
 
 async function _lvDetectTick() {
   if (!_liveViewCamId) return;
+  // Background tab: nobody sees the boxes, so skip the server-side
+  // inference and look again next cycle.
+  if (document.hidden) {
+    _lvDetectTimer = setTimeout(_lvDetectTick, _LV_DETECT_INTERVAL_MS);
+    return;
+  }
   try {
     _lvDetectAbort?.abort();
   } catch {

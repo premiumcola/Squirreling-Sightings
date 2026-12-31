@@ -19,10 +19,6 @@
 // HD/SD toggle is irrelevant once HLS is engaged (one stream per
 // camera) — the HD button hides itself in that mode and only
 // surfaces when the MJPEG fallback drives the desktop modal.
-//
-// HD/SD toggle is irrelevant once HLS is engaged (one stream per
-// camera) — the HD button hides itself in that mode and only
-// surfaces when the MJPEG fallback drives the modal.
 import { byId } from '../core/dom.js';
 import { _hdCards } from '../dashboard.js';
 import { tryAttachHls } from '../core/hls-attach.js';

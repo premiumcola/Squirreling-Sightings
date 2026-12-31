@@ -52,6 +52,14 @@ export function _camIdFromImg(img) {
   return img?.closest?.('[data-camid]')?.dataset?.camid || null;
 }
 
+/** Stamp the img's snapshot request as in flight. The preview loop
+ *  (preview-refresh.js) leaves the img alone until _cvImgLoaded clears
+ *  the stamp or it goes stale; a retry below re-stamps it, so the loop
+ *  does not race the backoff with requests of its own. */
+export function _markSnapshotSent(img, now = Date.now()) {
+  img.dataset.snapSent = String(now);
+}
+
 export function _camImgRetry(img) {
   const camId = _camIdFromImg(img);
   // Two consecutive failures is the threshold for marking the id dead —
@@ -71,10 +79,12 @@ export function _camImgRetry(img) {
     return;
   }
   img.dataset.snapRetry = retries + 1;
+  _markSnapshotSent(img);
   // Exponential backoff: 500ms, 1s, 1.5s … capped at 3s
   const delay = Math.min(500 * (retries + 1), 3000);
   setTimeout(() => {
     if (!img.isConnected) return; // card removed from DOM
+    _markSnapshotSent(img);
     const base = img.src.split('?')[0];
     img.src = base + '?t=' + Date.now();
   }, delay);
@@ -92,6 +102,7 @@ export function _cvImgLoaded(img) {
   // refresh loop, and this element's own backoff step.
   _markSnapshotAlive(_camIdFromImg(img));
   delete img.dataset.snapRetry;
+  delete img.dataset.snapSent;
   if (img.style.display === 'none') img.style.display = '';
   const placeholder = img.previousElementSibling;
   if (placeholder) placeholder.style.display = 'none';

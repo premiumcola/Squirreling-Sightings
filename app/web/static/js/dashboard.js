@@ -34,8 +34,6 @@ export {
   _cvImgLoaded,
 } from './dashboard/snapshot-poll.js';
 import {
-  _camIdFromImg,
-  _isSnapshotIdDead,
   _camImgRetry as _camImgRetryFn,
   _cvImgLoaded as _cvImgLoadedFn,
 } from './dashboard/snapshot-poll.js';
@@ -279,31 +277,9 @@ export function startBgLuminanceMonitor() {
 // HD-stream toggle state. _hdCards holds camera ids whose tile is
 // currently showing the high-bitrate stream_hd.mjpg endpoint instead of
 // the 5 fps snapshot.jpg cycle. Lives at module scope so the live-pill
-// refresh and the preview-refresh loop see the same set.
+// refresh and the live-view modal see the same set. The 5 fps loop
+// itself lives in dashboard/preview-refresh.js.
 export const _hdCards = new Set();
-let _previewRefreshInterval = null;
-
-// 5 fps preview-refresh interval. While the tab is foreground, every
-// 200 ms each visible non-HD .cv-img gets its src timestamp bumped so
-// the browser fetches a fresh snapshot.jpg. HD tiles refresh themselves
-// via the MJPEG stream and are skipped. Dead post-rename ids
-// (_isSnapshotIdDead) are skipped too, suppressing the post-rename
-// 404 storm we saw earlier in the session.
-export function startPreviewRefresh() {
-  if (_previewRefreshInterval) clearInterval(_previewRefreshInterval);
-  _previewRefreshInterval = setInterval(() => {
-    if (document.hidden) return;
-    const grid = byId('cameraCards');
-    if (!grid) return;
-    grid.querySelectorAll('.cv-img.loaded').forEach((img) => {
-      if (img.dataset.hdMode === '1') return;
-      const camId = _camIdFromImg(img);
-      if (_isSnapshotIdDead(camId)) return;
-      const base = img.src.split('?')[0];
-      img.src = base + '?t=' + Date.now();
-    });
-  }, 200);
-}
 
 // HD-stream toggle on the cv-cog area's HD button. Flips the cv-img
 // element between snapshot.jpg cache-busted polling and the live

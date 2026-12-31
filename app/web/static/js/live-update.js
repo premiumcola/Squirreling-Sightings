@@ -11,11 +11,11 @@ import { j } from './core/api.js';
 import {
   renderDashboard,
   showCameraReloadAnimation,
-  startPreviewRefresh,
   startBgLuminanceMonitor,
   _refreshLivePillForCard,
   _resetFailedSnapshotIds,
 } from './dashboard.js';
+import { startPreviewRefresh } from './dashboard/preview-refresh.js';
 import { renderTimeline } from './timeline.js';
 import { _renderGlobalStatusRows } from './camedit/detection.js';
 import { renderCameraSettings, hydrateSettings } from './camedit/index.js';

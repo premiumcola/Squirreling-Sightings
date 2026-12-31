@@ -91,6 +91,51 @@ def test_uniform_pixel_share_flips_at_the_same_count(shape, extra):
     assert _agree(frame) is (extra <= 0)
 
 
+def _fix_sum(levels, lo, hi, target):
+    """Nudge `levels` (all within lo..hi) by ±1 until they sum to target."""
+    diff = target - int(levels.sum())
+    room = np.flatnonzero(levels < hi) if diff > 0 else np.flatnonzero(levels > lo)
+    levels[room[: abs(diff)]] += 1 if diff > 0 else -1
+    return levels
+
+
+def _frame_on_grey_mean(shape, rg, lo, hi, mean):
+    """R = G = rg, blue picked per pixel so the grey plane sums to mean·h·w."""
+    ramp = np.stack([np.arange(256), np.full(256, rg), np.full(256, rg)], axis=-1)
+    lut = cv2.cvtColor(ramp.astype(np.uint8)[None], cv2.COLOR_BGR2GRAY)[0]
+    blue_for = np.array([np.flatnonzero(lut == k)[0] if k in lut else 0 for k in range(256)])
+    h, w = shape
+    grey = np.random.default_rng(6).integers(lo, hi + 1, h * w)
+    grey = _fix_sum(grey, lo, hi, mean * h * w)
+    frame = np.empty((h * w, 3), np.uint8)
+    frame[:, 0] = blue_for[grey]
+    frame[:, 1:] = rg
+    frame = frame.reshape(h, w, 3)
+    assert int(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).sum()) == mean * h * w
+    return frame
+
+
+# cv2.mean multiplies by 1/n; on these shapes it lands one ULP off the
+# exact mean (7.999…, 250.000…03, 180.000…03), the numpy reference does not.
+@pytest.mark.parametrize(
+    ("shape", "rg", "lo", "hi", "mean"),
+    [((48, 79), 0, 3, 13, 8), ((48, 66), 255, 247, 253, 250)],
+)
+def test_grey_mean_exactly_on_a_bound_is_kept(shape, rg, lo, hi, mean):
+    assert _agree(_frame_on_grey_mean(shape, rg, lo, hi, mean)) is True
+
+
+def test_red_mean_exactly_on_the_bound_is_kept():
+    h, w = 48, 66
+    rng = np.random.default_rng(7)
+    frame = np.empty((h, w, 3), np.uint8)
+    frame[:, :, 0] = rng.integers(0, 21, (h, w))  # B <= G: hue stays red-orange
+    frame[:, :, 1] = rng.integers(20, 61, (h, w))
+    frame[:, :, 2] = _fix_sum(rng.integers(130, 231, h * w), 130, 230, 180 * h * w).reshape(h, w)
+    assert int(frame[:, :, 2].sum()) == 180 * h * w
+    assert _agree(frame) is True
+
+
 def _boundary_colours():
     """BGR colours whose HSV sits on each edge of the pink mask."""
     b, g, r = np.meshgrid(np.arange(256), np.arange(0, 256, 3), np.arange(0, 256, 3))

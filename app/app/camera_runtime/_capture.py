@@ -356,12 +356,16 @@ class CaptureMixin:
         # Runs on every full-resolution frame, so the pixel work stays in
         # OpenCV's C loops: cv2.absdiff gives the exact |a - b| of two
         # uint8 planes without the int16 copies, and cv2.inRange the same
-        # pink mask as the four numpy comparisons it replaces.
+        # pink mask as the four numpy comparisons it replaces. The means are
+        # the exact cv2.sumElems sum divided once, as np.mean does: cv2.mean
+        # multiplies by 1/n and can land one ULP off a bound such as 8.0.
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        mean_val = cv2.mean(gray)[0]
+        npix = h * w
+        mean_val = cv2.sumElems(gray)[0] / npix
         if mean_val < 8 or mean_val > 250:
             return False
-        _, mean_g, mean_r, _ = cv2.mean(frame)
+        _, sum_g, sum_r, _ = cv2.sumElems(frame)
+        mean_r, mean_g = sum_r / npix, sum_g / npix
         # Reject H.265 pink/magenta corruption: dominant red channel + low green/blue
         if mean_r > 180 and mean_r > mean_g * 2:
             return False

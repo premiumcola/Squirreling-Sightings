@@ -37,22 +37,38 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BUILD_DATE=$BUILD_DATE \
     BUILD_COUNT=$BUILD_COUNT
 
-# Base system deps + the Coral apt repo for libedgetpu1-std. Unlike
+# Base system deps + libedgetpu (the libedgetpu1-std build). Unlike
 # docker/Dockerfile this is NOT best-effort: an image without
 # libedgetpu.so.1 cannot do the one thing this image is for, and would
 # boot happily on CPU while looking healthy.
 #
-# -std, not -max: -max clocks the TPU higher, runs hot on a passively
-# cooled USB stick, and prompts via debconf on install.
+# libedgetpu comes from Google's own GitHub release, not from apt. The
+# Coral apt repo (packages.cloud.google.com/apt coral-edgetpu-stable)
+# answers 404 since late September 2026; every :coral build from
+# 2026-09-30 on died on it, and production kept the 2026-09-28 image.
+# throttled/k8 in this archive is byte-for-byte the library the
+# libedgetpu1-std 16.0 deb installed — same sha256 as in that last good
+# image — so the binary is unchanged, only its source moved. Both
+# checksums are pinned: a replaced archive fails the build instead of
+# shipping a different libedgetpu. libusb-1.0-0 used to arrive as the
+# deb's dependency and is now listed by hand.
+#
+# throttled (= -std), not direct (= -max): -max clocks the TPU higher
+# and runs hot on a passively cooled USB stick.
+ARG EDGETPU_RUNTIME_URL=https://github.com/google-coral/libedgetpu/releases/download/release-grouper/edgetpu_runtime_20221024.zip
+ARG EDGETPU_RUNTIME_SHA256=7f17d85e6f21ec861af3f9168043a7ec351b80e08c9f168013ab68e99410aee2
+ARG LIBEDGETPU_SHA256=686c861ec1601a1dcb81bba698ec919f1ebe07720c189baf26a8f952aa261ced
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ffmpeg libglib2.0-0 libsm6 libxext6 libgl1 curl gnupg ca-certificates usbutils netcat-openbsd tzdata iputils-ping \
- && curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
-     | gpg --dearmor -o /usr/share/keyrings/coral-edgetpu.gpg \
- && echo "deb [signed-by=/usr/share/keyrings/coral-edgetpu.gpg] https://packages.cloud.google.com/apt coral-edgetpu-stable main" \
-     > /etc/apt/sources.list.d/coral-edgetpu.list \
- && apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libedgetpu1-std \
- && rm -rf /var/lib/apt/lists/*
+    ffmpeg libglib2.0-0 libsm6 libxext6 libgl1 curl ca-certificates libusb-1.0-0 usbutils netcat-openbsd tzdata iputils-ping \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /tmp/edgetpu_runtime.zip "$EDGETPU_RUNTIME_URL" \
+ && echo "$EDGETPU_RUNTIME_SHA256  /tmp/edgetpu_runtime.zip" | sha256sum -c - \
+ && python -c "import zipfile; zipfile.ZipFile('/tmp/edgetpu_runtime.zip').extract('edgetpu_runtime/libedgetpu/throttled/k8/libedgetpu.so.1.0', '/tmp')" \
+ && install -m 0644 /tmp/edgetpu_runtime/libedgetpu/throttled/k8/libedgetpu.so.1.0 /usr/lib/x86_64-linux-gnu/ \
+ && echo "$LIBEDGETPU_SHA256  /usr/lib/x86_64-linux-gnu/libedgetpu.so.1.0" | sha256sum -c - \
+ && ln -s libedgetpu.so.1.0 /usr/lib/x86_64-linux-gnu/libedgetpu.so.1 \
+ && ldconfig \
+ && rm -rf /tmp/edgetpu_runtime /tmp/edgetpu_runtime.zip
 
 WORKDIR /app
 

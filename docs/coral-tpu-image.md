@@ -35,7 +35,7 @@ detector falls back to CPU — roughly 10x the latency.
 | Base | `python:3.11-slim` | `python:3.9-slim-bookworm` |
 | tflite-runtime | 2.14.0 | **2.5.0.post1** |
 | pycoral | not installable on 3.11 | **2.0.0** |
-| libedgetpu | `libedgetpu1-std`, best-effort | `libedgetpu1-std`, hard requirement |
+| libedgetpu | `libedgetpu1-std` via apt, best-effort (repo gone, so never present) | same library from the GitHub release zip, sha256-pinned, hard requirement |
 | TPU path | delegate only (currently broken) | pycoral (tier 1) |
 
 The build fails loudly if pycoral or libedgetpu are missing, so a
@@ -189,11 +189,17 @@ Coral for the ABI reasoning.
 
 **At build time (CI turns red):**
 
-- `libedgetpu1-std` not installable. `packages.cloud.google.com` is
-  reachable and the package resolves on Debian 12, but this is an
-  external repo the project does not control. Deliberately a hard
-  failure — the alternative is an image that boots on CPU and looks
-  healthy.
+- libedgetpu download fails. The Coral apt repo
+  (`packages.cloud.google.com/apt coral-edgetpu-stable`) answers 404
+  since late September 2026, so the image takes `libedgetpu.so.1.0`
+  (`throttled/k8`, the `-std` build) from
+  `google-coral/libedgetpu` release `release-grouper`
+  (`edgetpu_runtime_20221024.zip`). That file is byte-identical to the
+  one the `libedgetpu1-std` 16.0 deb installed into the last image
+  built from apt (2026-09-28). Both the zip and the extracted library
+  are sha256-pinned in the Dockerfile: a removed release asset or a
+  replaced archive fails the build. Deliberately a hard failure — the
+  alternative is an image that boots on CPU and looks healthy.
 - The `import pycoral` smoke test in the Dockerfile fails. That means
   either a NumPy ABI break or `_pywrap_coral.so` not finding
   `libedgetpu.so.1`. Read the actual traceback in the CI log rather

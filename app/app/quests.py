@@ -44,6 +44,7 @@ same dict — so trigger (a) and (b) cannot diverge.
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -280,38 +281,34 @@ def _event_matches(ev: dict, criteria: dict) -> bool:
     return True
 
 
-def _all_motion_events_in_window(
-    store, start_dt: datetime, end_dt: datetime, cam_ids: list[str]
-) -> list[dict]:
-    """Pull every motion event across all cameras within the window.
-
-    Done once per evaluation pass and reused for every quest, so the
-    expensive disk walk happens at most once per call. limit=10000 is a
-    safety bound — even on a busy multi-cam install we never approach
-    that within a single year window.
-    """
-    out: list[dict] = []
-    start_iso = start_dt.isoformat(timespec="seconds")
-    end_iso = end_dt.isoformat(timespec="seconds")
+def _events_by_camera(store, windows: list, cam_ids: list[str]) -> dict[str, list[dict]]:
+    """One archive walk per camera per pass, over the union of the active
+    windows: list_events parses every event JSON whatever the window, so
+    each quest cuts its own window out in memory (`_events_in_window`)."""
+    if not windows:
+        return {}
+    start_iso = min(s for s, _ in windows).isoformat(timespec="seconds")
+    end_iso = max(e for _, e in windows).isoformat(timespec="seconds")
+    out: dict[str, list[dict]] = {}
     for cam_id in cam_ids:
         try:
-            evs = store.list_events(cam_id, start=start_iso, end=end_iso, limit=10000)
+            out[cam_id] = store.list_events(cam_id, start=start_iso, end=end_iso, limit=sys.maxsize)
         except Exception as e:
             log.debug("[quests] list_events(%s) failed: %s", cam_id, e)
-            continue
-        out.extend(evs)
     return out
 
 
-# ── Special event-type evaluators ──────────────────────────────────────────
-# The original v1 catalogue had two weather/astronomy-coupled evaluators
-# (sun_tl_through_thunderstorm, sun_tl_full_moon_with_wildlife). Both
-# were dropped in the realism pass because they were effectively
-# unachievable on a typical garden install. No special evaluators in
-# the new catalogue — every quest goes through the generic
-# _all_motion_events_in_window + _event_matches path. The function
-# slot stays so a future "rare but achievable" event-type criterion
-# (e.g. a Recap-completion quest) drops in without a new file.
+def _events_in_window(by_cam: dict, start_dt: datetime, end_dt: datetime) -> list[dict]:
+    """What list_events(start, end, limit=10000) returned per camera:
+    newest first, undated events kept, at most 10000 per camera — a
+    safety bound a busy install never reaches in one window."""
+    start_iso = start_dt.isoformat(timespec="seconds")
+    end_iso = end_dt.isoformat(timespec="seconds")
+    out: list[dict] = []
+    for evs in by_cam.values():
+        hits = [ev for ev in evs if not ev.get("time") or start_iso <= ev["time"] <= end_iso]
+        out.extend(hits[:10000])
+    return out
 
 
 # ── Main evaluator ─────────────────────────────────────────────────────────
@@ -350,10 +347,10 @@ def evaluate_quests(
     quests = dict(data.get("quests") or {})
     newly_completed: list[str] = []
 
-    for quest_def in QUESTS:
-        window_name = quest_def["window"]
-        start_dt, end_dt = _resolve_window(window_name, now)
-        qid = _quest_id_with_year(quest_def["id"], now, window_name)
+    resolved = [(q, _resolve_window(q["window"], now)) for q in QUESTS]
+    by_cam = _events_by_camera(store, [w for _, w in resolved if None not in w], cam_ids)
+    for quest_def, (start_dt, end_dt) in resolved:
+        qid = _quest_id_with_year(quest_def["id"], now, quest_def["window"])
         existing = quests.get(qid) or {}
         # Window inactive (e.g., april_rolling_week in May) — keep any
         # prior progress as-is, don't recount, don't reset.
@@ -376,7 +373,7 @@ def evaluate_quests(
         criteria = quest_def["criteria"]
         progress = 0
 
-        events = _all_motion_events_in_window(store, start_dt, end_dt, cam_ids)
+        events = _events_in_window(by_cam, start_dt, end_dt)
         if criteria.get("count_distinct_species"):
             species_seen: set[str] = set()
             for ev in events:

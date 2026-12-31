@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import subprocess as _subprocess
 import threading
+import time
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -181,6 +182,7 @@ class FfmpegClipMixin(FinalizeClipMixin):
         # exposes when the re-encode fails) for cameras that never turned
         # audio on, and this argv runs on the capture path where an extra
         # decision is an extra way to break a recording.
+        limit_s = resolve_clip_max_seconds(self.global_cfg) + _RECORDER_GRACE_S
         cmd = [
             'ffmpeg',
             '-y',
@@ -202,9 +204,10 @@ class FfmpegClipMixin(FinalizeClipMixin):
             # Safety net only: the capture loop cuts every clip at
             # clip_max (see _recording_step._cut_running_clip). Should that
             # loop stall, the recorder still ends by itself shortly after
-            # instead of growing one file until the disk is full.
+            # instead of growing one file until the disk is full. Counts
+            # STREAM time — _guard_recorder covers the silent camera.
             '-t',
-            str(resolve_clip_max_seconds(self.global_cfg) + _RECORDER_GRACE_S),
+            str(limit_s),
             str(raw_path),
         ]
         try:
@@ -227,6 +230,12 @@ class FfmpegClipMixin(FinalizeClipMixin):
         # MUST happen before anything else can block: an undrained stderr
         # pipe stops the recording dead. See drain_ffmpeg_stderr.
         drain_ffmpeg_stderr(proc, self.camera_id)
+        threading.Thread(
+            target=self._guard_recorder,
+            args=(proc, limit_s + _RECORDER_GRACE_S),
+            daemon=True,
+            name=f"ffmpeg-guard-{self.camera_id}",
+        ).start()
         self._ffmpeg_proc = proc
         self._ffmpeg_out_path = raw_path
         self._ffmpeg_start_time = start_time
@@ -263,6 +272,30 @@ class FfmpegClipMixin(FinalizeClipMixin):
             log.warning("[%s] recording stub write failed: %s", self.camera_id, e)
         log.info("[%s] Recording started via ffmpeg (%s)", self.camera_id, raw_path.name)
         return True
+
+    def _guard_recorder(self, proc, limit_s: float) -> None:
+        """End the recorder once ``limit_s`` of WALL CLOCK have passed.
+
+        ffmpeg's own ``-t`` counts stream time. A camera that goes silent
+        without closing the connection delivers none, so ffmpeg waits on
+        the socket for ever — measured with a real one: limit 6 s, still
+        running after 30 s. Done here instead of with a socket timeout
+        flag because that flag changed its name and meaning between
+        ffmpeg versions. Ends with the process, so a normal clip costs
+        nothing past its own length.
+        """
+        deadline = time.monotonic() + limit_s
+        while proc.poll() is None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                log.warning(
+                    "[%s] Aufnahme-ffmpeg läuft nach %.0f s noch — wird beendet",
+                    self.camera_id,
+                    limit_s,
+                )
+                self._await_ffmpeg_exit(proc)
+                return
+            time.sleep(min(1.0, left))
 
     def _await_ffmpeg_exit(self, proc) -> None:
         """Ask the stream-copy to finish, then wait for it.

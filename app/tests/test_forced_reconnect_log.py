@@ -44,6 +44,9 @@ class _Cam(MainLoopMixin):
     def _reconnect_count_24h(self):
         return len(self._reconnect_log)
 
+    def _end_running_clip(self):
+        pass
+
 
 def test_forced_reconnect_logs_the_streak_before_clearing_it(monkeypatch, caplog):
     cam = _Cam()

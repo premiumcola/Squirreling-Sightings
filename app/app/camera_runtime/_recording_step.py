@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from ..settings._consts import BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT, BIRD_SPECIES_VIDEO_CAP_DEFAULT
@@ -397,6 +398,21 @@ class RecordingStepMixin:
         min_live = MIN_LIVE_SEGMENT_S if self._ffmpeg_proc is not None else 0.0
         if (since_last >= post_tail and since_start >= min_live) or since_start >= clip_max:
             self._close_clip(since_last, since_start)
+
+    def _end_running_clip(self) -> None:
+        """The capture loop is leaving (camera restarted or removed):
+        finish a clip that is still open. Nobody else would — the next
+        runtime starts with an empty state, and the recorder would keep
+        writing its file with no owner left to stop it."""
+        if not self._recording:
+            return
+        now = datetime.now()
+        last = self._last_motion_ts
+        log.info("[%s] Kamera wird beendet — laufender Clip wird abgeschlossen", self.camera_id)
+        try:
+            self._close_clip((now - last).total_seconds() if last else 0.0, self._clip_age(now))
+        except Exception as e:
+            log.warning("[%s] Clip beim Beenden nicht abgeschlossen: %s", self.camera_id, e)
 
     def _close_clip(self, since_last: float, since_start: float) -> None:
         """End the running clip: stop ffmpeg (or hand the OpenCV frames

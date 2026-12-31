@@ -489,3 +489,5 @@ class MainLoopMixin:
             except Exception as e:
                 self._handle_loop_error(e)
             time.sleep(interval)
+        # Here and not in stop(): only this thread touches the clip state.
+        self._end_running_clip()

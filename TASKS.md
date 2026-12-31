@@ -395,6 +395,10 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
       → Den apt-Schritt entfernen oder auf denselben GitHub-Download wie im Coral-Image umstellen.
 - [ ] **PF-72 · Beim Öffnen sind Live Feed und Mediathek sekundenlang leer** [Datenfluss/Design] — `app/web/templates/index.html` · `app/web/static/js/` (nachgetragen 31.12., Screenshot Roman 16:30)
       → Gemessen am Live-System (Chromium, 430 px): Kameras nach 3,0–4,3 s, mit Cache kaum schneller als ohne, weil 247 JS-Module einzeln nachgefragt werden. Optionen: Module beim Image-Bau bündeln, oder versionierte URLs mit langem Cache; dazu Platzhalter-Kacheln, solange geladen wird.
+- [x] **PF-73 · Aufnahme-ffmpeg überlebt den Kamera-Neustart** [Aufnahme] — `app/app/camera_runtime/_main_loop.py` · `_recording_step.py` · `_recording/_ffmpeg_clip.py` (nachgetragen 31.12., Rohdateien bis 157 GB im Archiv vom 16.11.)
+      → Beim Verlassen der Aufnahmeschleife wird der laufende Clip abgeschlossen; ein Wächter beendet jeden Recorder nach echter Uhrzeit (`clip_max` + 30 s), auch wenn die Kamera verstummt.
+- [ ] **PF-74 · App-Start löscht die Ereignisdaten, wenn das Video fehlt** [Speicher] — `app/app/storage.py` `purge_orphans` · `app/app/storage_scan.py`
+      → Nachgestellt 31.12.: erster Start löscht das JSON, der zweite legt das Bild als „motion" neu an, Art und Label sind verloren. Vorschlag: Ereignis behalten und nur den toten Videoverweis entfernen.
 
 ### Dazu aus dem Restore (31.12. nachmittags)
 

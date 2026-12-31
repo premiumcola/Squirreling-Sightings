@@ -90,9 +90,11 @@ def test_the_panel_carries_every_category_that_deletes_something():
     `bird_species_ask_until_count` joined the same "arten" group for the
     same reason — it governs a live Telegram-question decision, not a
     sweep. The two `bird_species_keep_*` rows shield the newest clips and
-    one clip per span from the sweep; they are counts, not windows."""
+    one clip per span from the sweep; they are counts, not windows.
+    `unnamed_birds` is a real window — birds without a species go sooner."""
     assert {row.key for row in RETENTION_ROWS} == {
         "motion_clips",
+        "unnamed_birds",
         "camera_timelapses",
         "weather_sightings",
         "weather_event_timelapses",
@@ -123,6 +125,7 @@ def test_the_runtime_keys_are_the_ones_the_sweeps_already_use():
 
     by_key = {row.key: row for row in RETENTION_ROWS}
     assert by_key["motion_clips"].runtime_key == storage_retention.ENFORCED_KEY
+    assert by_key["unnamed_birds"].runtime_key == storage_retention.UNNAMED_BIRD_KEY
     for row_key, category in (
         ("weather_sightings", "sightings"),
         ("weather_event_timelapses", "event_timelapses"),

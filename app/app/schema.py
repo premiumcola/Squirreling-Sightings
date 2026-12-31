@@ -419,6 +419,9 @@ SECTION_SCHEMAS: dict = {
         # — see settings/_consts.py::BIRD_SPECIES_KEEP_CLIPS_DEFAULT.
         "bird_species_keep_clips": int,
         "bird_species_keep_every_days": int,
+        # Shorter window for birds without a species — see
+        # settings/_consts.py::UNNAMED_BIRD_RETENTION_DAYS_DEFAULT.
+        "retention_unnamed_bird_days": int,
     },
     # Soft-delete grace period. `trash._grace_days` has always read this
     # key, but it was missing from the section schema, so an

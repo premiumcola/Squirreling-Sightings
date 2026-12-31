@@ -343,6 +343,11 @@ BIRD_SPECIES_ASK_UNTIL_DEFAULT = 5
 # Roman: „eins pro woche bleibt … vögel aus allen jahreszeiten".
 BIRD_SPECIES_KEEP_CLIPS_DEFAULT = 10
 BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT = 7
+#: Window for a clip with a bird the classifier could not name. Shorter
+#: than the main window on purpose — „die können früher weg! - sagen wir
+#: 60 tage - ich muss die halt davor einsortieren" (Roman, 31.12.2026).
+#: Sorting one in (a species or a verdict) takes it out of this group.
+UNNAMED_BIRD_RETENTION_DAYS_DEFAULT = 60
 STORAGE_DEFAULTS: dict = {
     "corpus_quota_per_label_day": CORPUS_QUOTA_PER_LABEL_DAY_DEFAULT,
     "bird_species_video_cap": BIRD_SPECIES_VIDEO_CAP_DEFAULT,
@@ -381,6 +386,7 @@ STORAGE_RETENTION_DEFAULTS: dict = {
     "bird_species_ask_until_count": BIRD_SPECIES_ASK_UNTIL_DEFAULT,
     "bird_species_keep_clips": BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
     "bird_species_keep_every_days": BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
+    "retention_unnamed_bird_days": UNNAMED_BIRD_RETENTION_DAYS_DEFAULT,
 }
 
 #: Soft-delete grace period. `trash._DEFAULT_GRACE_DAYS` imports this so

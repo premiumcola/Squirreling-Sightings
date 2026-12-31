@@ -57,6 +57,9 @@ MIN_RETENTION_DAYS = 1
 #: into the existing document — never a wholesale rewrite.
 ENFORCED_KEY = "retention_enforced_days"
 
+#: Same, for the shorter window of birds without a species.
+UNNAMED_BIRD_KEY = "retention_enforced_unnamed_bird_days"
+
 
 def is_judged_event(payload: object) -> bool:
     """True when an event payload carries a human verdict.
@@ -113,6 +116,58 @@ def species_keep_settings() -> tuple[int, int]:
         except (TypeError, ValueError):
             values.append(default)
     return values[0], values[1]
+
+
+def is_unnamed_bird(payload: object) -> bool:
+    """A clip with a bird the classifier could not name: label ``bird``,
+    empty ``bird_species``. No species proof protects it, so it runs on
+    its own, shorter window (:func:`unnamed_bird_window`)."""
+    if not isinstance(payload, dict) or str(payload.get("bird_species") or "").strip():
+        return False
+    return "bird" in (payload.get("labels") or [])
+
+
+def unnamed_bird_ids(events_dir: Path) -> set:
+    """Every event id under ``events_dir`` that :func:`is_unnamed_bird`.
+    Unreadable JSON is skipped: it then simply follows the main window."""
+    import json
+
+    ids: set = set()
+    if not events_dir.exists():
+        return ids
+    for jf in events_dir.rglob("*.json"):
+        if jf.name.endswith(".tracks.json"):
+            continue
+        try:
+            payload = json.loads(jf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if is_unnamed_bird(payload):
+            ids.add(jf.stem)
+    return ids
+
+
+def unnamed_bird_window(retention_days: int, *, peek: bool = False) -> int:
+    """Days a bird without a species is kept — never longer than the
+    main window. Before this rule those clips simply followed
+    ``retention_days``, so that is the guard's baseline: the shorter
+    window waits for the operator's save like every other narrowing.
+    ``peek`` answers the same question without logging or recording
+    anything, for the preview."""
+    from .settings._consts import UNNAMED_BIRD_RETENTION_DAYS_DEFAULT
+
+    try:
+        resolved = int(
+            _storage_setting("retention_unnamed_bird_days", UNNAMED_BIRD_RETENTION_DAYS_DEFAULT)
+        )
+    except (TypeError, ValueError):
+        resolved = UNNAMED_BIRD_RETENTION_DAYS_DEFAULT
+    resolved = max(resolved, MIN_RETENTION_DAYS)
+    if peek:
+        window = max(resolved, enforced_days(retention_days, UNNAMED_BIRD_KEY))
+    else:
+        window = nightly_window(resolved, retention_days, key=UNNAMED_BIRD_KEY)
+    return min(window, retention_days)
 
 
 def judged_event_ids(events_dir: Path) -> set:
@@ -259,7 +314,9 @@ def _camera_of(events_dir: Path, path: Path) -> str:
     return parts[0] if len(parts) > 1 else "_lose"
 
 
-def _collect_expired(events_dir: Path, cutoff: datetime, protected: set) -> tuple:
+def _collect_expired(
+    events_dir: Path, cutoff: datetime, protected: set, early: tuple = (None, frozenset())
+) -> tuple:
     """Group expired files by ``(camera, event_id)``.
 
     Returns ``(buckets, preserved_ids, preserved_files, timelapse_records)``.
@@ -269,22 +326,27 @@ def _collect_expired(events_dir: Path, cutoff: datetime, protected: set) -> tupl
     ``protected`` holds every event id that outlives the window: the ones
     a human has judged, plus each species' newest clips, which are the
     only evidence its badge rests on (see ``species_board``).
+
+    ``early`` is ``(cutoff, ids)``: those events expire at the later
+    cutoff — the birds without a species.
     """
+    early_cutoff, early_ids = early
     buckets: dict = {}
     preserved_ids: set = set()
     preserved_files = 0
     timelapse_records = 0
     for path in events_dir.rglob("*"):
-        try:
-            if not path.is_file() or datetime.fromtimestamp(path.stat().st_mtime) >= cutoff:
-                continue
-        except OSError:
-            continue
         # Companions share the event id up to the first dot —
         # `<id>.json`, `<id>.jpg`, `<id>.mp4`, `<id>.tracks.json`,
         # `<id>.best.jpg`. Grouping on the id keeps the snapshot and the
         # clip with the manifest they belong to.
         event_id = path.name.split(".", 1)[0]
+        limit = early_cutoff if event_id in early_ids else cutoff
+        try:
+            if not path.is_file() or datetime.fromtimestamp(path.stat().st_mtime) >= limit:
+                continue
+        except OSError:
+            continue
         if event_id.startswith(TIMELAPSE_ID_PREFIX):
             timelapse_records += 1
             continue
@@ -336,8 +398,14 @@ def _log_outcome(retention_days: int, retired: int, preserved: tuple, tl_records
         )
 
 
-def expiry_plan(store, retention_days: int, keep_judged, keep: int, every_days: int) -> tuple:
+def expiry_plan(
+    store, retention_days: int, keep_judged, keep: int, every_days: int, unnamed_days: int
+) -> tuple:
     """Everything ``cleanup_old`` would act on, computed without moving a file.
+
+    ``unnamed_days`` is the window for birds without a species
+    (:func:`unnamed_bird_window`); at or above ``retention_days`` it
+    changes nothing.
 
     Returns ``(cutoff, protected, collected)``: ``protected`` counts the
     judged events and the species proofs, ``collected`` is
@@ -363,8 +431,12 @@ def expiry_plan(store, retention_days: int, keep_judged, keep: int, every_days: 
     from .species_board import proof_event_ids
 
     proof = proof_event_ids(store.events_dir, keep, every_days)
-    cutoff = datetime.now() - timedelta(days=retention_days)
-    collected = _collect_expired(store.events_dir, cutoff, judged | proof)
+    now = datetime.now()
+    cutoff = now - timedelta(days=retention_days)
+    early: tuple = (None, frozenset())
+    if unnamed_days < retention_days:
+        early = (now - timedelta(days=unnamed_days), unnamed_bird_ids(store.events_dir))
+    collected = _collect_expired(store.events_dir, cutoff, judged | proof, early)
     return cutoff, {"judged": len(judged), "proof": len(proof)}, collected
 
 
@@ -391,14 +463,19 @@ def cleanup_old(store, retention_days: int, keep_judged: bool | None = None) -> 
         log.info("[storage] motion_detection/ not found, nothing to clean")
         return 0
     keep, every_days = species_keep_settings()
-    cutoff, protected, collected = expiry_plan(store, retention_days, keep_judged, keep, every_days)
+    unnamed_days = unnamed_bird_window(retention_days)
+    cutoff, protected, collected = expiry_plan(
+        store, retention_days, keep_judged, keep, every_days, unnamed_days
+    )
     log.info(
-        "[storage] autoclean: retention=%dd cutoff=%s | eligible: motion snapshots + "
-        "event JSON (motion_detection/) | protected: timelapse videos AND their "
-        "tl_*.json records, judged events, %d Art-Belege (%d je Art, 1 je %d Tage) | "
-        "expired files go to storage/.trash (restorable), they are not unlinked",
+        "[storage] autoclean: retention=%dd cutoff=%s | Vögel ohne Art %dd | eligible: "
+        "motion snapshots + event JSON (motion_detection/) | protected: timelapse "
+        "videos AND their tl_*.json records, judged events, %d Art-Belege (%d je Art, "
+        "1 je %d Tage) | expired files go to storage/.trash (restorable), they are "
+        "not unlinked",
         retention_days,
         cutoff.strftime("%Y-%m-%d"),
+        unnamed_days,
         protected["proof"],
         keep,
         every_days,

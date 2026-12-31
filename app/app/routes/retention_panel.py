@@ -56,8 +56,8 @@ def inject_retention_groups() -> dict:
 @bp.get("/api/media/cleanup/preview")
 def api_media_cleanup_preview():
     """Dry run of the retention sweep. Query: ``retention_days`` (default:
-    the configured window), optional ``keep`` and ``every_days`` to try a
-    species rule before saving it. Moves nothing."""
+    the configured window), optional ``keep``, ``every_days`` and
+    ``unnamed_bird_days`` to try a rule before saving it. Moves nothing."""
     from ..maintenance import resolve_retention_days
 
     try:
@@ -69,6 +69,7 @@ def api_media_cleanup_preview():
             days,
             keep=request.args.get("keep", type=int),
             every_days=request.args.get("every_days", type=int),
+            unnamed_bird_days=request.args.get("unnamed_bird_days", type=int),
         )
     except ValueError as e:
         return jsonify({"ok": False, "error": str(e)}), 400

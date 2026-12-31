@@ -48,6 +48,7 @@ from .settings._consts import (
     BIRD_SPECIES_VIDEO_CAP_DEFAULT,
     CAMERA_TIMELAPSE_RETENTION_DAYS_DEFAULT,
     TRASH_DEFAULTS,
+    UNNAMED_BIRD_RETENTION_DAYS_DEFAULT,
     WEATHER_RETENTION_DEFAULTS,
 )
 
@@ -155,6 +156,20 @@ RETENTION_GROUPS: tuple[RetentionGroup, ...] = (
                 minimum=1,
                 maximum=365,
                 runtime_key="retention_enforced_days",
+            ),
+            RetentionRow(
+                key="unnamed_birds",
+                section="storage",
+                field="retention_unnamed_bird_days",
+                label="Vögel ohne Art",
+                hint="Clips mit Vogel, aber ohne erkannte Art · vorher einsortieren — "
+                "mit Art oder Bestätigung gelten die Regeln oben",
+                group="kamera",
+                default=UNNAMED_BIRD_RETENTION_DAYS_DEFAULT,
+                minimum=1,
+                maximum=365,
+                # = storage_retention.UNNAMED_BIRD_KEY, pinned by the catalog test.
+                runtime_key="retention_enforced_unnamed_bird_days",
             ),
             RetentionRow(
                 key="camera_timelapses",

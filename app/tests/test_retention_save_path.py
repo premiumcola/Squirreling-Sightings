@@ -48,6 +48,7 @@ _PANEL_SAVE = {
     "storage": {
         "retention_days": 21,
         "retention_camera_timelapses_days": 60,
+        "retention_unnamed_bird_days": 45,
         "bird_species_video_cap": 40,
         "auto_cleanup_enabled": True,
     },

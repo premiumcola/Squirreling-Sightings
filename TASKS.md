@@ -396,12 +396,11 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
 
 ### Dazu aus dem Restore (31.12. nachmittags)
 
-- [?] **RT-1 · Vögel ohne erkannte Art schützt keine Regel** [Speicher] —
-      `app/app/species_board.py` (`proof_event_ids`) · `app/app/storage_retention.py`
-      → Art-Belege bleiben über Jahre, ein Clip mit Label `bird` ohne
-      `bird_species` geht nach der Frist. Der Probelauf
-      (`GET /api/media/cleanup/preview`) zeigt sie als „Vogel ohne Art“.
-      **Frage an Roman:** auch von ihnen einen je Woche dauerhaft behalten?
+- [x] **RT-1 · Vögel ohne erkannte Art** [Speicher] — Roman 31.12.: „die können
+      früher weg! - sagen wir 60 tage - ich muss die halt davor einsortieren".
+      → Eigene Frist `storage.retention_unnamed_bird_days` (60), Zeile „Vögel
+      ohne Art" im Panel; greift wie jede Verkürzung erst nach dem Speichern.
+      Probelauf: `GET /api/media/cleanup/preview?unnamed_bird_days=60`.
 
 ## Nächster Lauf — Startbefehle
 

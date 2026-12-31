@@ -405,6 +405,8 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
       → Ein Ereignis verschwindet nur noch, wenn keine seiner Dateien mehr da ist. Fehlt das Vorschaubild, kommt es neu aus dem Video; fehlt das Video, bleibt das Ereignis mit Bild. Laufende Umwandlungen bleiben unberührt. Beim Wiederherstellen ersetzt ein Bild aus dem Video den Kontaktbogen (265 Einträge im Archiv).
 - [ ] **PF-77 · Clips, von denen nur `<id>.raw.mp4` übrig ist, bleiben unsichtbar** [Speicher] — `app/app/storage_scan.py` `_candidates` (nachgetragen 31.12., 229 Einträge im geretteten Papierkorb)
       → Ohne JSON zeigt die App davon höchstens das Bild, der Scan überspringt Rohdateien. Vor einem Fix klären, ob diese Clips überhaupt zurück sollen (Art unbekannt, Rohdateien groß).
+- [ ] **PF-78 · Wetter-Bereinigung meldet bei jedem Start gelöschte Sichtungen, die es nicht gibt** [Wetter] — `app/app/weather_service/_manifests.py:280` · `_retention.py` `_sweep_sighting_category` (nachgetragen 31.12.)
+      → Das Log nennt 130 entfernte Sichtungen, tatsächlich steht bei jeder „nothing on disk“. Vermutlich passt die ID im JSON nicht zum Dateinamen, das JSON bleibt liegen und zählt beim nächsten Start wieder. Aufnahmen gehen dabei keine verloren.
 
 ### Dazu aus dem Restore (31.12. nachmittags)
 

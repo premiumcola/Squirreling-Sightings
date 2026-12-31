@@ -47,15 +47,14 @@ jobs:
     # on a code path nobody imports at compile time) — the AST guard
     # covers the known names there, and the image's own build-time import
     # smoke covers the rest.
+    #
+    # Runs inside the Coral image's own base instead of setup-python:
+    # ubuntu-latest moved to 26.04, for which setup-python ships no 3.9.
     name: Python 3.9 floor (Coral image)
     runs-on: ubuntu-latest
+    container: python:3.9-slim-bookworm
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python 3.9
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.9'
 
       - name: Compile every module on 3.9
         run: python -m compileall -q app/app app/scripts

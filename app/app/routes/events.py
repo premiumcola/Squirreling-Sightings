@@ -190,12 +190,12 @@ def api_event_delete_bulk(cam_id):
         return jsonify({"ok": False, "error": "Keine event_ids angegeben"}), 400
     if len(event_ids) > 500:
         return jsonify({"ok": False, "error": "Maximal 500 Events pro Aufruf"}), 400
-    # KEIN ABZEICHEN OHNE BELEG. Seit das Sichtungs-Raster aus dem Archiv
-    # abgeleitet wird, nimmt eine Löschung, die die LETZTE Aufnahme einer
-    # Art erwischt, auch deren Erkennung mit — und eine Sammelauswahl
-    # über eine gefilterte Seite trifft genau diesen Fall leicht.
-    # Nicht verbieten: der Betreiber darf eine Fehlerkennung samt
-    # Abzeichen loswerden wollen. Aber nicht, ohne es zu wissen.
+    # DIE LETZTEN VIDEOS EINER ART. Das Abzeichen bleibt — die Sichtung
+    # wird vor dem Löschen ins Sichtungsbuch geschrieben, und das Raster
+    # zählt es mit (`species_board.board_rows`). Aber danach gibt es von
+    # der Art kein einziges Video mehr, und eine Sammelauswahl über eine
+    # gefilterte Seite trifft genau diesen Fall leicht. Nicht verbieten,
+    # aber nicht, ohne es zu wissen.
     if not payload.get("force"):
         losing = _species_losing_proof(cam_id, event_ids)
         if losing:

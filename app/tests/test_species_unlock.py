@@ -12,12 +12,17 @@ Dinge freigeschalten, die faktisch nicht freigeschalten sind."
 
 Die Antwort auf beides ist dieselbe: die Kachel zählt, was im Archiv
 steht — nicht, was einmal darin stand.
+
+Mit einer Ausnahme seit dem 31.12.2026: ein Clip, der FEHLT, nimmt kein
+Abzeichen mehr. Für ihn zählt das Sichtungsbuch — nach dem Medienverlust
+stand das Raster auf „0 von 27", obwohl 285 Sichtungen im Buch standen.
 """
 
 from __future__ import annotations
 
 import json
 
+from app.sightings_ledger import record_sighting
 from app.species_board import (
     proof_event_ids,
     resync_species_board,
@@ -246,7 +251,8 @@ def test_ohne_archiv_wird_nichts_zurueckgenommen(tmp_path):
 
 def test_ein_leergeraeumtes_archiv_nimmt_sehr_wohl_zurueck(tmp_path):
     # Die Gegenprobe zum Test darüber: das Verzeichnis IST da und enthält
-    # keine Art mehr — jeder Beleg gelöscht, also auch kein Abzeichen.
+    # keine Art mehr, und auch das Sichtungsbuch kennt sie nicht — kein
+    # Beleg irgendwo, also auch kein Abzeichen.
     _event(tmp_path, "cam_a", "evt_0", bird_species="Elster")
     resync_species_board(_store(tmp_path), tmp_path)
     (tmp_path / "motion_detection" / "cam_a" / "2026-09-06" / "evt_0.json").unlink()
@@ -255,12 +261,73 @@ def test_ein_leergeraeumtes_archiv_nimmt_sehr_wohl_zurueck(tmp_path):
     assert _unlocked(tmp_path) == {}
 
 
-# ── Kein Abzeichen ohne Beleg ───────────────────────────────────────────
+# ── Das Sichtungsbuch trägt, was das Archiv verloren hat ────────────────
 #
-# Seit das Raster Abzeichen ZURÜCKNIMMT, hat jede Löschung eine
-# Nebenwirkung, die sie vorher nicht hatte: mit der letzten Aufnahme
-# einer Art geht auch ihre Erkennung. „kein spezies unlock ohne
-# beweisvideo!"
+# 31.12.2026: die Clips von vier Monaten waren weg, das Raster zählte nur
+# die Platte und stand auf „0 von 27". Im Buch standen 285 Sichtungen.
+
+
+def _sighting(root, event_id, species, time="2026-09-06T08:00:00", cam="cam_a"):
+    record_sighting(
+        root,
+        {"event_id": event_id, "camera_id": cam, "time": time, "bird_species": species},
+    )
+
+
+def test_ein_geloeschter_clip_behaelt_sein_abzeichen(tmp_path):
+    _event(tmp_path, "cam_a", "evt_0", bird_species="Amsel", time="2026-09-06T08:00:00")
+    _sighting(tmp_path, "evt_0", "Amsel")
+    resync_species_board(_store(tmp_path), tmp_path)
+
+    (tmp_path / "motion_detection" / "cam_a" / "2026-09-06" / "evt_0.json").unlink()
+    out = resync_species_board(_store(tmp_path), tmp_path)
+
+    assert out["revoked"] == 0
+    assert _unlocked(tmp_path)["amsel"]["count"] == 1
+
+
+def test_eine_art_nur_im_buch_zaehlt_mit_erstem_datum(tmp_path):
+    (tmp_path / "motion_detection").mkdir()
+    for i, day in enumerate(("03", "01", "02")):
+        _sighting(tmp_path, f"k_{i}", "Kohlmeise", time=f"2026-09-{day}T08:00:00", cam="cam_b")
+
+    assert resync_species_board(_store(tmp_path), tmp_path)["unlocked"] == 1
+
+    entry = _unlocked(tmp_path)["kohlmeise"]
+    assert entry["count"] == 3
+    assert entry["date"] == "2026-09-01T08:00:00"
+    assert entry["camera_id"] == "cam_b"
+
+
+def test_eine_ruecknahme_im_buch_gibt_kein_abzeichen(tmp_path):
+    # Eine Artkorrektur schreibt die Rücknahme ins Buch. Ist der Clip
+    # danach weg, darf die alte Art nicht aus dem Buch zurückkommen.
+    (tmp_path / "motion_detection").mkdir()
+    _sighting(tmp_path, "evt_0", "Amsel")
+    _sighting(tmp_path, "evt_0", None)
+
+    resync_species_board(_store(tmp_path), tmp_path)
+
+    assert "amsel" not in _unlocked(tmp_path)
+
+
+def test_fuer_einen_vorhandenen_clip_gilt_das_archiv(tmp_path):
+    # Das Buch sagt noch „Amsel", die Feinanalyse hat den Clip schon
+    # neu entschieden — der nächtliche Nachtrag kommt erst später.
+    _event(tmp_path, "cam_a", "evt_0", bird_species="Elster")
+    _sighting(tmp_path, "evt_0", "Amsel")
+
+    resync_species_board(_store(tmp_path), tmp_path)
+
+    assert sorted(_unlocked(tmp_path)) == ["elster"]
+    assert _unlocked(tmp_path)["elster"]["count"] == 1
+
+
+# ── Die letzten Videos einer Art ────────────────────────────────────────
+#
+# Das Abzeichen überlebt die Löschung (siehe oben), das Video nicht.
+# „kein spezies unlock ohne beweisvideo!" — darum bleiben je Art die
+# neuesten Aufnahmen stehen, und eine Sammellöschung fragt nach.
 
 
 def _clips(root, species, n, cam="cam_a", day="2026-09-06", first=0):

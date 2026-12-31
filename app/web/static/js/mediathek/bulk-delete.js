@@ -186,8 +186,8 @@ export function speciesProofWarning(species) {
   if (!names.length) return '';
   return (
     `Das sind die letzten Aufnahmen von ${names.join(', ')}. ` +
-    `Ohne Beweisvideo verliert ${names.length > 1 ? 'diese Arten' : 'diese Art'} ` +
-    `die Freischaltung im Sichtungs-Raster. Trotzdem löschen?`
+    `Abzeichen und Zählung bleiben, aber danach gibt es kein Video mehr ` +
+    `von ${names.length > 1 ? 'diesen Arten' : 'dieser Art'}. Trotzdem löschen?`
   );
 }
 

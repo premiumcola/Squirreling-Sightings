@@ -1,4 +1,4 @@
-"""Das Sichtungs-Raster aus dem Archiv ableiten statt es zu merken.
+"""Das Sichtungs-Raster aus Archiv und Sichtungsbuch ableiten statt es zu merken.
 
 WARUM. Die Kacheln im Sichtungs-Tab waren eine Sperrklinke: `species_
 unlock.unlock_species` trug eine Art ein und NICHTS nahm je etwas zurück.
@@ -18,6 +18,11 @@ camera_stats` zählt `species_counts` aus genau den Ereignissen, die das
 Raster auch anzeigt; siehe den Kopf von `mediathek/_species-filter.js`
 für den Fehler, den das dort behoben hat). Wer zählt, was er anzeigt,
 kann nicht auseinanderlaufen.
+
+SEIT DEM 31.12.2026 zählt das Sichtungsbuch (`sightings_ledger.py`) mit:
+ein Clip, der fehlt, nimmt seiner Art das Abzeichen nicht mehr — die
+Sichtung steht im Buch, auch wenn das Video weg ist. Siehe
+:func:`board_rows`.
 
 WAS DIESES MODUL IST UND WAS NICHT. Hier steht der Lauf über das Archiv.
 Das Schreiben gehört `species_unlock.py`, das die Datei und ihr Schloss
@@ -97,21 +102,22 @@ def species_rows(events_dir) -> dict[str, list[dict]]:
     return rows
 
 
-def tally_species(events_dir) -> dict[str, dict]:
-    """Jede Art im Archiv mit ihren Kennzahlen.
+def _tally(rows: dict[str, list[dict]]) -> dict[str, dict]:
+    """PUR: Kennzahlen je Art aus absteigend sortierten Belegzeilen.
 
-    ``{Artname: {"count", "date", "camera_id", "last", "days", "per_day"}}``
-    — abgeleitet aus :func:`species_rows`.
+    ``{Artname: {"count", "date", "camera_id", "last", "days", "per_day"}}``.
 
     `count` / `date` sind, was das Abzeichen selbst braucht. Die drei
     daneben sind, was der Steckbrief beantworten soll: „wie oft gesehen,
     wann das erste Mal und wie oft je Tag ca?!" Sie werden hier
-    berechnet, weil der Lauf über das Archiv ohnehin stattfindet und die
-    Alternative — sie beim Anzeigen auszurechnen — hieße, dieselbe Frage
-    zweimal zu beantworten und ab dem ersten Rundungsfehler verschieden.
+    berechnet, weil der Lauf ohnehin stattfindet und die Alternative —
+    sie beim Anzeigen auszurechnen — hieße, dieselbe Frage zweimal zu
+    beantworten und ab dem ersten Rundungsfehler verschieden.
     """
     tally: dict[str, dict] = {}
-    for species, lst in species_rows(events_dir).items():
+    for species, lst in rows.items():
+        if not lst:
+            continue
         # Das Abzeichen sagt „seit wann" — also zählt der ÄLTESTE Beleg,
         # und der steht bei absteigender Sortierung am Ende.
         first, last = lst[-1], lst[0]
@@ -131,8 +137,51 @@ def tally_species(events_dir) -> dict[str, dict]:
     return tally
 
 
+def tally_species(events_dir) -> dict[str, dict]:
+    """Jede Art im Archiv mit ihren Kennzahlen — siehe :func:`_tally`."""
+    return _tally(species_rows(events_dir))
+
+
+def board_rows(events_dir, storage_root) -> dict[str, list[dict]]:
+    """Die Belege des Rasters: Archiv UND Sichtungsbuch, je Ereignis einmal.
+
+    Gleiche Form wie :func:`species_rows`. Für jede Ereignis-ID, die im
+    Archiv noch liegt, gilt das Archiv — dort landet jede Korrektur
+    zuerst, auch die Neuentscheidung der Feinanalyse, die das Buch erst
+    beim nächtlichen Nachtrag erreicht. Für jede, die NICHT mehr dort
+    liegt, gilt das Buch: der Clip ist weg, die Sichtung bleibt.
+
+    Das ist die Antwort auf den 31.12.2026. Die Clips von vier Monaten
+    verschwanden außerhalb der App, das Raster zählte nur noch, was auf
+    der Platte lag, und stand auf „0 von 27" — obwohl im Buch 285
+    Sichtungen von fünf Arten standen. „Beim löschen der elemente bitte
+    nicht die statistik leeren": eine Löschung nimmt kein Abzeichen
+    mehr, nur eine Artkorrektur tut es noch (sie schreibt die Rücknahme
+    ins Buch, `routes/events.py::_ledger_sighting`).
+    """
+    from .sightings_ledger import sightings
+
+    rows = species_rows(events_dir)
+    seen = {r["event_id"] for lst in rows.values() for r in lst}
+    for row in sightings(storage_root) if storage_root is not None else ():
+        event_id = str(row.get("event_id") or "")
+        if not event_id or event_id in seen:
+            continue
+        seen.add(event_id)
+        rows.setdefault(str(row["species"]).strip(), []).append(
+            {
+                "event_id": event_id,
+                "camera_id": str(row.get("cam_id") or ""),
+                "time": str(row.get("time") or ""),
+            }
+        )
+    for lst in rows.values():
+        lst.sort(key=lambda r: r["time"] or "", reverse=True)
+    return rows
+
+
 def resync_species_board(store, storage_root) -> dict:
-    """Einmal über das Archiv laufen und das Raster darauf einnorden.
+    """Das Raster auf Archiv und Sichtungsbuch einnorden (:func:`board_rows`).
 
     Gibt `{"unlocked": n, "revoked": n, "species": n}` zurück. Idempotent
     — ein zweiter Lauf über unverändertes Archiv schreibt dieselbe Datei
@@ -143,14 +192,14 @@ def resync_species_board(store, storage_root) -> dict:
     zurücknehmen — sonst räumt ein noch nicht eingehängter Datenträger
     beim Start das ganze Raster ab, und der Betreiber verliert jedes
     Abzeichen an einen Fehler, der mit Arten nichts zu tun hat. Ein
-    Verzeichnis, das da ist und keine Art mehr enthält, ist dagegen eine
-    echte Aussage und wird auch als eine behandelt.
+    Verzeichnis, das da ist, zählt zusammen mit dem Buch: eine Art, die
+    in BEIDEN nicht mehr steht, verliert ihr Abzeichen.
     """
     events_dir = getattr(store, "events_dir", None)
     if events_dir is None or not Path(events_dir).exists():
         log.debug("[sichtungen] Kein Archivverzeichnis — Raster unverändert")
         return {"unlocked": 0, "revoked": 0, "species": 0}
-    return apply_species_tally(storage_root, tally_species(events_dir))
+    return apply_species_tally(storage_root, _tally(board_rows(events_dir, storage_root)))
 
 
 #: Wie viele Aufnahmen je Art als Beleg erhalten bleiben.
@@ -159,11 +208,11 @@ def resync_species_board(store, storage_root) -> dict:
 #: erkennungen der spezies als video erhalten bleiben […] kein spezies
 #: unlock ohne beweisvideo!"
 #:
-#: Seit das Raster Abzeichen auch wieder ZURÜCKNIMMT, hat eine Frist eine
-#: Nebenwirkung, die sie vorher nicht hatte: läuft die letzte Aufnahme
-#: einer Art ab, verschwindet mit ihr das Abzeichen. Zehn statt einer,
-#: damit ein einzelner Fehlgriff — ein falsch bestimmter Clip, eine
-#: versehentliche Löschung — nicht gleich die ganze Art kostet.
+#: Das Abzeichen hängt nicht mehr an diesen Clips (das Sichtungsbuch
+#: trägt es, siehe :func:`board_rows`) — aber der Steckbrief zeigt sie.
+#: Zehn statt einer, damit ein einzelner Fehlgriff — ein falsch
+#: bestimmter Clip, eine versehentliche Löschung — nicht gleich jedes
+#: Video der Art kostet.
 PROOF_CLIPS_PER_SPECIES = 10
 
 
@@ -190,10 +239,10 @@ def species_losing_last_proof(events_dir, doomed_ids) -> dict[str, int]:
     dabei komplett verschwindet.
 
     Das ist die Frage vor einer Sammellöschung: „lasse es nicht zu bzw
-    frage nach wenn alle videos einer spezies gelöscht werden sollen,
-    dann würde man die erkennung verlieren". Nicht verbieten — der
-    Betreiber darf auch eine Fehlerkennung samt Abzeichen loswerden
-    wollen — aber er muss wissen, dass er es gerade tut.
+    frage nach wenn alle videos einer spezies gelöscht werden sollen".
+    Das Abzeichen bleibt seit dem Sichtungsbuch stehen, die Videos der
+    Art sind danach aber alle weg. Nicht verbieten — aber der Betreiber
+    muss wissen, dass er es gerade tut.
     """
     doomed = {str(i) for i in (doomed_ids or []) if i}
     if not doomed:

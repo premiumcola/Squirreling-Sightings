@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import posixpath
 from pathlib import Path
 
-from flask import jsonify, make_response, render_template, send_from_directory
+from flask import abort, jsonify, make_response, render_template, send_from_directory
 
 from ... import app_state
 from ._blueprint import bp
@@ -30,6 +31,15 @@ def index():
 
 @bp.get('/media/<path:subpath>')
 def media_file(subpath):
+    """Media under the storage root's subfolders — never a root-level file.
+
+    The root itself holds settings.json (Telegram token, chat ids, RTSP
+    passwords), its .bak rotations and the identity registries; every URL
+    the app builds under /media/ points into a subfolder. Normalised first,
+    so ``./x`` and ``dir/../x`` cannot sneak a root file past the check.
+    """
+    if "/" not in posixpath.normpath(subpath).strip("/"):
+        abort(404)
     return send_from_directory(app_state.storage_root, subpath)
 
 

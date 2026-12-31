@@ -25,6 +25,7 @@ import { hydratePushUI } from './push.js';
 import { _renderAlertStatusStrip } from './alerting.js';
 
 let _liveUpdateInterval = null;
+let _liveTickBusy = false;
 const _prevCamStatuses = new Map();
 // E4 · per-card tracking of the most recent flash timestamps per class.
 // Detection identity is (camId, class, age_s) — a class re-flashes only
@@ -35,107 +36,125 @@ const _lastFlashedAge = new Map(); // camId → Map(label → lastSeenAge)
 export function startLiveUpdate() {
   if (_liveUpdateInterval) clearInterval(_liveUpdateInterval);
   state.cameras.forEach((c) => _prevCamStatuses.set(c.id, c.status));
-  _liveUpdateInterval = setInterval(async () => {
-    try {
-      const r = await j('/api/cameras');
-      let needsRedraw = false;
-      (r.cameras || []).forEach((c) => {
-        const prev = _prevCamStatuses.get(c.id);
-        _prevCamStatuses.set(c.id, c.status);
-        if (prev !== c.status) {
-          const wasActive = prev === 'active';
-          const nowActive = c.status === 'active';
-          if (wasActive !== nowActive) needsRedraw = true;
-          if (c.status === 'starting') showCameraReloadAnimation(c.id);
-          // Camera settings list badge
-          const item = byId('cameraSettingsList')?.querySelector(
-            `[data-camid="${CSS.escape(c.id)}"]`,
-          );
-          if (item) {
-            const stCol = (s) => (s === 'active' ? 'good' : s === 'error' ? 'danger' : 'warn');
-            const b = item.querySelector('.badge');
-            if (b) {
-              b.className = `badge ${stCol(c.status)}`;
-              b.textContent = c.status || '—';
-            }
-          }
-        }
-        // Always update live pill and FPS display
-        const card = byId('cameraCards')?.querySelector(`[data-camid="${CSS.escape(c.id)}"]`);
-        if (card) {
-          const livePill = card.querySelector('.cv-pill-live-wrap');
-          if (livePill) {
-            const isActive = c.status === 'active';
-            livePill.classList.toggle('cv-live-active', isActive);
-            livePill.classList.toggle('cv-live-off', !isActive);
-            // Renamed from .cv-live-exp-header during the ground-up
-            // rewrite of the pill — see 03-dashboard.css for the new
-            // structure. The inner span carrying "Livestream aktiv /
-            // inaktiv" is the second span (after the dot) under the
-            // detail header.
-            const hdr = livePill.querySelector('.cv-live-detail-header span:last-child');
-            if (hdr) hdr.textContent = 'Livestream ' + (isActive ? 'aktiv' : 'inaktiv');
-            const cached = (state.cameras || []).find((x) => x.id === c.id);
-            if (cached) {
-              cached.preview_fps = c.preview_fps;
-              cached.stream_mode = c.stream_mode;
-              cached.preview_resolution = c.preview_resolution;
-              cached.resolution = c.resolution;
-              cached.status = c.status;
-            }
-            _refreshLivePillForCard(c.id);
-          }
-          // Object-icon red glow: each .cv-surveil-tgt whose data-cls
-          // is in c.recent_detections (within the 10 s window the
-          // backend filters to) gets .is-hot. Tgts whose class is
-          // absent on this tick get .is-hot stripped. classList.toggle
-          // with a boolean second arg is idempotent — the DOM only
-          // mutates when the state actually flips, so steady-state
-          // polls don't churn. Backend feeds this list only when an
-          // event was finalised, so absence of glow during a walk-
-          // through means no event ever fired (capture/motion/confirm
-          // upstream of telegram).
-          const recentSet = new Set((c.recent_detections || []).map((d) => d.label));
-          card.querySelectorAll('.cv-surveil-tgt').forEach((tgt) => {
-            const cls = tgt.dataset.cls;
-            tgt.classList.toggle('is-hot', !!cls && recentSet.has(cls));
-          });
-          // E4 · Detection-flash on the class-icon glyphs in the
-          // bottom-left cluster. Match recent_detections fresher
-          // than 2 s against the class pills (data-cls attribute) and
-          // re-arm the .cv-class-pill--flash animation on each new
-          // event. _lastFlashedAge protects against re-flashing the
-          // same detection on subsequent polls.
-          const detSeen = _lastFlashedAge.get(c.id) || new Map();
-          (c.recent_detections || []).forEach((det) => {
-            if (!det || !det.label || typeof det.age_s !== 'number') return;
-            if (det.age_s >= 2) return;
-            const prev = detSeen.get(det.label);
-            if (prev != null && det.age_s >= prev) return;
-            detSeen.set(det.label, det.age_s);
-            const pill = card.querySelector(`.cv-class-pill[data-cls="${CSS.escape(det.label)}"]`);
-            if (!pill) return;
-            pill.style.setProperty('--flash-color', `var(--class-${det.label})`);
-            pill.classList.remove('cv-class-pill--flash');
-            void pill.offsetWidth;
-            pill.classList.add('cv-class-pill--flash');
-            setTimeout(() => pill.classList.remove('cv-class-pill--flash'), 720);
-          });
-          _lastFlashedAge.set(c.id, detSeen);
-        }
-      });
-      if (needsRedraw) {
-        state.cameras = r.cameras || state.cameras;
-        renderDashboard();
-      }
-      // Erkennung + Alerting status strips refresh on every tick.
-      // Both are direct named imports since stages 8 + 17.
-      _renderGlobalStatusRows();
-      _renderAlertStatusStrip();
-    } catch {
-      /* silent */
+  _liveUpdateInterval = setInterval(_liveTick, 3000);
+}
+
+// One status round. Skipped while the tab is in the background — nobody
+// sees the pills, yet a phone left on the dashboard kept the server
+// assembling the full camera list every 3 s — and while the previous
+// round is still out: on a slow link setInterval otherwise stacks
+// requests whose answers land out of order.
+export async function _liveTick() {
+  if (document.hidden || _liveTickBusy) return;
+  _liveTickBusy = true;
+  try {
+    const r = await j('/api/cameras');
+    let needsRedraw = false;
+    (r.cameras || []).forEach((c) => {
+      if (_applyStatusChange(c)) needsRedraw = true;
+      // Always update live pill and FPS display
+      const card = byId('cameraCards')?.querySelector(`[data-camid="${CSS.escape(c.id)}"]`);
+      if (card) _applyCamToCard(card, c);
+    });
+    if (needsRedraw) {
+      state.cameras = r.cameras || state.cameras;
+      renderDashboard();
     }
-  }, 3000);
+    // Erkennung + Alerting status strips refresh on every tick.
+    // Both are direct named imports since stages 8 + 17.
+    _renderGlobalStatusRows();
+    _renderAlertStatusStrip();
+  } catch {
+    /* silent */
+  } finally {
+    _liveTickBusy = false;
+  }
+}
+
+// Status transition bookkeeping for one camera. Returns true when the
+// camera flipped between active and not-active, which needs a redraw.
+function _applyStatusChange(c) {
+  const prev = _prevCamStatuses.get(c.id);
+  _prevCamStatuses.set(c.id, c.status);
+  if (prev === c.status) return false;
+  if (c.status === 'starting') showCameraReloadAnimation(c.id);
+  // Camera settings list badge
+  const item = byId('cameraSettingsList')?.querySelector(`[data-camid="${CSS.escape(c.id)}"]`);
+  if (item) {
+    const stCol = (s) => (s === 'active' ? 'good' : s === 'error' ? 'danger' : 'warn');
+    const b = item.querySelector('.badge');
+    if (b) {
+      b.className = `badge ${stCol(c.status)}`;
+      b.textContent = c.status || '—';
+    }
+  }
+  return (prev === 'active') !== (c.status === 'active');
+}
+
+function _applyCamToCard(card, c) {
+  const livePill = card.querySelector('.cv-pill-live-wrap');
+  if (livePill) {
+    const isActive = c.status === 'active';
+    livePill.classList.toggle('cv-live-active', isActive);
+    livePill.classList.toggle('cv-live-off', !isActive);
+    // Renamed from .cv-live-exp-header during the ground-up
+    // rewrite of the pill — see 03-dashboard.css for the new
+    // structure. The inner span carrying "Livestream aktiv /
+    // inaktiv" is the second span (after the dot) under the
+    // detail header.
+    const hdr = livePill.querySelector('.cv-live-detail-header span:last-child');
+    if (hdr) hdr.textContent = 'Livestream ' + (isActive ? 'aktiv' : 'inaktiv');
+    const cached = (state.cameras || []).find((x) => x.id === c.id);
+    if (cached) {
+      cached.preview_fps = c.preview_fps;
+      cached.stream_mode = c.stream_mode;
+      cached.preview_resolution = c.preview_resolution;
+      cached.resolution = c.resolution;
+      cached.status = c.status;
+    }
+    _refreshLivePillForCard(c.id);
+  }
+  // Object-icon red glow: each .cv-surveil-tgt whose data-cls
+  // is in c.recent_detections (within the 10 s window the
+  // backend filters to) gets .is-hot. Tgts whose class is
+  // absent on this tick get .is-hot stripped. classList.toggle
+  // with a boolean second arg is idempotent — the DOM only
+  // mutates when the state actually flips, so steady-state
+  // polls don't churn. Backend feeds this list only when an
+  // event was finalised, so absence of glow during a walk-
+  // through means no event ever fired (capture/motion/confirm
+  // upstream of telegram).
+  const recentSet = new Set((c.recent_detections || []).map((d) => d.label));
+  card.querySelectorAll('.cv-surveil-tgt').forEach((tgt) => {
+    const cls = tgt.dataset.cls;
+    tgt.classList.toggle('is-hot', !!cls && recentSet.has(cls));
+  });
+  _flashFreshDetections(card, c);
+}
+
+// E4 · Detection-flash on the class-icon glyphs in the
+// bottom-left cluster. Match recent_detections fresher
+// than 2 s against the class pills (data-cls attribute) and
+// re-arm the .cv-class-pill--flash animation on each new
+// event. _lastFlashedAge protects against re-flashing the
+// same detection on subsequent polls.
+function _flashFreshDetections(card, c) {
+  const detSeen = _lastFlashedAge.get(c.id) || new Map();
+  (c.recent_detections || []).forEach((det) => {
+    if (!det || !det.label || typeof det.age_s !== 'number') return;
+    if (det.age_s >= 2) return;
+    const prev = detSeen.get(det.label);
+    if (prev != null && det.age_s >= prev) return;
+    detSeen.set(det.label, det.age_s);
+    const pill = card.querySelector(`.cv-class-pill[data-cls="${CSS.escape(det.label)}"]`);
+    if (!pill) return;
+    pill.style.setProperty('--flash-color', `var(--class-${det.label})`);
+    pill.classList.remove('cv-class-pill--flash');
+    void pill.offsetWidth;
+    pill.classList.add('cv-class-pill--flash');
+    setTimeout(() => pill.classList.remove('cv-class-pill--flash'), 720);
+  });
+  _lastFlashedAge.set(c.id, detSeen);
 }
 
 // Cross-domain bootstrap — fetch the bootstrap+config+cameras+timeline

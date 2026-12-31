@@ -67,7 +67,11 @@ function _globalQueueInfo(eventId) {
 function _ensureQueueStatusPoll(hasPending) {
   if (hasPending && !_queuePoll) {
     _refreshGlobalQueue();
-    _queuePoll = setInterval(_refreshGlobalQueue, 5000);
+    // A background tab skips the tick; the first one after it is back
+    // catches up, so nobody looking at the strip waits longer than 5 s.
+    _queuePoll = setInterval(() => {
+      if (!document.hidden) _refreshGlobalQueue();
+    }, 5000);
   } else if (!hasPending && _queuePoll) {
     clearInterval(_queuePoll);
     _queuePoll = null;

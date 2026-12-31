@@ -152,3 +152,24 @@ test('a clip the live queue does NOT recognise stays "hängt" even with fresh qu
   assert.doesNotMatch(hostEl.innerHTML, /Platz/);
   renderProcessingQueue([]);
 });
+
+test('the queue poll skips its ticks while the tab is in the background', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  fetchResponse = { slots: 2, running: 2, avg_encode_s: 30, queued: [] };
+  renderProcessingQueue([{ event_id: 'bg', stage: 'encoding', stage_age_s: 10 }]);
+  await flush();
+  const started = fetchCalls;
+
+  document.hidden = true;
+  t.mock.timers.tick(15000);
+  await flush();
+  assert.equal(fetchCalls, started, 'three hidden ticks, no request');
+
+  document.hidden = false;
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.equal(fetchCalls, started + 1, 'the first visible tick asks again');
+
+  renderProcessingQueue([]);
+  delete document.hidden;
+});

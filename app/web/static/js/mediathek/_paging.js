@@ -216,6 +216,10 @@ export function _ensureProcessingPoll() {
   const pending = (state._allMedia || state.media || []).some(isActivelyPending);
   if (pending && !_processingPoll) {
     _processingPoll = setInterval(async () => {
+      // Each tick reloads every camera's whole list — not something a
+      // tab nobody is looking at should keep paying for. The first tick
+      // after the tab comes back refreshes as usual.
+      if (document.hidden) return;
       try {
         await loadMedia();
         renderMediaGrid();

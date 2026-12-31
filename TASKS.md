@@ -272,8 +272,8 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
       → Den 404 nur zeitlich begrenzt speichern (z. B. 60 s mit Zeitstempel in _tracksCache) oder bei Clips jünger als ein paar Minuten gar nicht. Ein weiterer 404 beim Öffnen kostet nur eine kleine Anfrage.
 - [ ] **PF-12 · Rund 250 Hover-Regeln ohne (hover: hover)-Schutz** [Design] — app/web/static/css/ (quer durch fast alle Teil-Dateien)
       → Datei für Datei in eigenen Commits hinter @media (hover: hover) setzen, beginnend bei Dock, Kamerakacheln und Mediathek, jeweils mit Sichtprüfung.
-- [?] **PF-13 · Statusleisten-Farbe ist cremefarben, die App ist dunkel** [Design] — `app/web/templates/index.html`
-      → `theme-color` im HTML auf das dunkle App-Schwarz, `background_color` im Manifest für den Startbildschirm cremefarben lassen. **Frage an Roman:** Statusleiste dunkel wie die App oder cremefarben wie bisher? **Roman 31.12.: erst Renderings und Konzeptansichten** — vorgelegt 31.12. (A dunkel #111111 · B creme wie heute · Startbild bleibt creme); wartet auf Wahl. Safari ab iOS 26 färbt den Browser-Tab ohnehin nach dem Seitenhintergrund, `theme-color` wirkt dort nur noch für die Home-Bildschirm-App.
+- [x] **PF-13 · Statusleisten-Farbe ist cremefarben, die App ist dunkel** [Design] — `app/web/templates/index.html`
+      → **Roman 31.12.:** auf dem iPhone ist die Leiste schon dunkel (Seite scheint durch, `black-translucent`). `theme-color` und Manifest-`theme_color` stehen jetzt passend auf #111111, das Startbild (`background_color`) bleibt creme.
 - [ ] **PF-14 · Viele Tippflächen noch unter 44 px** [Design] — z. B. .small-btn (34 px), Einstellungszeilen (36-41 px hoch), diverse Symbolknöpfe
       → Tippflächen per unsichtbarer Vergrößerung (::after mit inset -Xpx) erweitern statt die Knöpfe sichtbar zu vergrößern; pro Bereich ein Commit.
 - [ ] **PF-15 · Frame-Reader wandelt jedes empfangene Bild in BGR um, auch wenn es niemand abholt** [Datenfluss] — `app/app/camera_runtime/_frame_reader.py:~240-265`
@@ -393,6 +393,8 @@ wird die Oberfläche auf **iPhone 15 Pro Max (430 px)** und **iPad mini 6
       → Auf den GitHub-Release edgetpu_runtime_20221024.zip verweisen, wie es docs/coral-tpu-image.md jetzt tut.
 - [ ] **PF-71 · Standard-Image versucht weiter das tote apt-Repo** [Docker/Doku] — app/docker/Dockerfile, Zeilen 13–24
       → Den apt-Schritt entfernen oder auf denselben GitHub-Download wie im Coral-Image umstellen.
+- [ ] **PF-72 · Beim Öffnen sind Live Feed und Mediathek sekundenlang leer** [Datenfluss/Design] — `app/web/templates/index.html` · `app/web/static/js/` (nachgetragen 31.12., Screenshot Roman 16:30)
+      → Gemessen am Live-System (Chromium, 430 px): Kameras nach 3,0–4,3 s, mit Cache kaum schneller als ohne, weil 247 JS-Module einzeln nachgefragt werden. Optionen: Module beim Image-Bau bündeln, oder versionierte URLs mit langem Cache; dazu Platzhalter-Kacheln, solange geladen wird.
 
 ### Dazu aus dem Restore (31.12. nachmittags)
 

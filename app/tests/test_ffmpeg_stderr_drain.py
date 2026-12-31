@@ -197,3 +197,50 @@ def test_the_ring_buffer_does_not_ask_ffmpeg_for_a_progress_line(tmp_path, monke
     cmd = calls[0]
     assert "-nostats" in cmd
     assert cmd[cmd.index("-loglevel") + 1] == "warning"
+
+
+# ── a recorder that ignores 'q' and terminate ──────────────────────────
+
+
+class _HungRecorder:
+    """Ignores 'q' and SIGTERM; only SIGKILL ends it. returncode stays
+    None until someone waits after the kill — exactly like Popen."""
+
+    def __init__(self):
+        self.stdin = io.BytesIO()
+        self.returncode = None
+        self.killed = False
+        self.sq_stderr_tail = ["[rtsp @ 0x1] stream stalled"]
+
+    def wait(self, timeout=None):
+        import subprocess
+
+        if not self.killed:
+            raise subprocess.TimeoutExpired("ffmpeg", timeout)
+        self.returncode = -9
+        return self.returncode
+
+    def terminate(self):
+        pass
+
+    def kill(self):
+        self.killed = True
+
+
+def test_a_killed_recorder_is_reaped_and_its_exit_logged(caplog):
+    """The hung recorder is the case the rc log exists for; without a
+    wait() after kill() its returncode stayed None and the log skipped it."""
+    import logging
+
+    from app.camera_runtime._recording._ffmpeg_clip import FfmpegClipMixin
+
+    class _Rt(FfmpegClipMixin):
+        camera_id = "cam1"
+
+    proc = _HungRecorder()
+    with caplog.at_level(logging.WARNING):
+        _Rt()._await_ffmpeg_exit(proc)
+
+    assert proc.killed
+    assert proc.returncode == -9, "the killed process was never reaped"
+    assert "rc=-9" in caplog.text

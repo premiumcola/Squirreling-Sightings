@@ -274,6 +274,12 @@ class FfmpegClipMixin(FinalizeClipMixin):
                     proc.wait(timeout=3)
                 except _subprocess.TimeoutExpired:
                     proc.kill()
+                    # Reap it: without this wait the returncode stays
+                    # None, so the hung recorder — the worst case — was
+                    # the one that skipped the rc log below, and it sat
+                    # as a zombie until the next subprocess call.
+                    with contextlib.suppress(_subprocess.TimeoutExpired):
+                        proc.wait(timeout=3)
             # WHY IT ENDED BADLY, in the log, once. The recorder's stderr
             # is drained all along (drain_ffmpeg_stderr) but never read
             # out — so a clip that died mid-stream used to leave no trace

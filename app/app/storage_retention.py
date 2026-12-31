@@ -33,6 +33,8 @@ import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .event_files import files_by_event, recorded_at
+
 log = logging.getLogger(__name__)
 
 # Fields in the event JSON that mark a human verdict. Both are written
@@ -304,24 +306,15 @@ def nightly_window(resolved: int, baseline: int, key: str = ENFORCED_KEY) -> int
 # ── the sweep ──────────────────────────────────────────────────────────
 
 
-def _camera_of(events_dir: Path, path: Path) -> str:
-    """Camera id a file under ``motion_detection/`` belongs to, or
-    ``_lose`` for the odd file lying directly in the tree root."""
-    try:
-        parts = path.relative_to(events_dir).parts
-    except ValueError:
-        return "_lose"
-    return parts[0] if len(parts) > 1 else "_lose"
-
-
 def _collect_expired(
     events_dir: Path, cutoff: datetime, protected: set, early: tuple = (None, frozenset())
 ) -> tuple:
-    """Group expired files by ``(camera, event_id)``.
+    """Collect the files of expired events by ``(camera, event_id)``.
 
     Returns ``(buckets, preserved_ids, preserved_files, timelapse_records)``.
-    Grouping matters because the trash is organised per event, so one
-    ``meta.json`` describes the whole set a restore has to put back.
+    An event expires as a whole, by the age of its recording
+    (:func:`~event_files.recorded_at`). Judging each file by its own mtime
+    left a rewritten manifest behind, and the next start deleted it.
 
     ``protected`` holds every event id that outlives the window: the ones
     a human has judged, plus each species' newest clips, which are the
@@ -335,26 +328,18 @@ def _collect_expired(
     preserved_ids: set = set()
     preserved_files = 0
     timelapse_records = 0
-    for path in events_dir.rglob("*"):
-        # Companions share the event id up to the first dot —
-        # `<id>.json`, `<id>.jpg`, `<id>.mp4`, `<id>.tracks.json`,
-        # `<id>.best.jpg`. Grouping on the id keeps the snapshot and the
-        # clip with the manifest they belong to.
-        event_id = path.name.split(".", 1)[0]
+    for (cam_id, event_id), paths in files_by_event(events_dir).items():
         limit = early_cutoff if event_id in early_ids else cutoff
-        try:
-            if not path.is_file() or datetime.fromtimestamp(path.stat().st_mtime) >= limit:
-                continue
-        except OSError:
+        stamp = recorded_at(paths)
+        if stamp is None or datetime.fromtimestamp(stamp) >= limit:
             continue
         if event_id.startswith(TIMELAPSE_ID_PREFIX):
-            timelapse_records += 1
-            continue
-        if event_id in protected:
-            preserved_files += 1
+            timelapse_records += len(paths)
+        elif event_id in protected:
+            preserved_files += len(paths)
             preserved_ids.add(event_id)
-            continue
-        buckets.setdefault((_camera_of(events_dir, path), event_id), []).append(path)
+        else:
+            buckets[(cam_id, event_id)] = paths
     return buckets, preserved_ids, preserved_files, timelapse_records
 
 

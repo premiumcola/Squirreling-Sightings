@@ -37,6 +37,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import app_state
+from .event_files import is_contact_sheet
 from .scrub_sprite import SPRITE_DIR
 from .settings._consts import TRASH_DEFAULTS
 from .sightings_ledger import preserve_before_delete
@@ -200,12 +201,9 @@ def _merge_meta(meta_path: Path, entry: dict) -> dict:
 def retire_to_trash(store_root, cam_id: str, event_id: str, paths: list) -> int:
     """Move retention-expired files into the trash instead of unlinking.
 
-    Same selection the sweep always made — one file at a time, by mtime —
-    but recoverable for ``trash.grace_days`` days afterwards. Each file's
-    original storage-relative path is recorded in ``meta.json`` so
-    :func:`restore` can put it back exactly where it was, which matters
-    for the sweep because it retires loose files (a ``.best.jpg`` whose
-    manifest is newer) that no ``event`` payload describes.
+    ``meta.json`` records each file's original storage-relative path, so
+    :func:`restore` can put it back for ``trash.grace_days`` days. The
+    scrub filmstrip is deleted instead, see :func:`move_to_trash`.
 
     Returns the number of files actually moved. A file that cannot be
     moved stays where it is — the sweep must never destroy what it
@@ -223,6 +221,9 @@ def retire_to_trash(store_root, cam_id: str, event_id: str, paths: list) -> int:
             )
             continue
         try:
+            if is_contact_sheet(Path(path)):
+                Path(path).unlink()
+                continue
             target_dir.mkdir(parents=True, exist_ok=True)
             shutil.move(str(path), str(target_dir / Path(path).name))
         except Exception as e:

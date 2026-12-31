@@ -10,6 +10,7 @@ import types
 
 from app.camera_runtime import _main_loop
 from app.camera_runtime._main_loop import MainLoopMixin
+from app.camera_runtime._recording_step import RecordingStepMixin
 
 
 class _NoThread:
@@ -27,13 +28,14 @@ class _Cap:
         self.released = True
 
 
-class _Cam(MainLoopMixin):
+class _Cam(MainLoopMixin, RecordingStepMixin):
     camera_id = "cam_test"
     cfg = {"rtsp_url": "rtsp://192.0.2.10/stream"}
     global_cfg: dict = {}
 
     def __init__(self):
         self.running = True
+        self._recording = False
         self._force_reconnect = True
         self._stale_streak = 15
         self.frame_ts = 0.0
@@ -43,9 +45,6 @@ class _Cam(MainLoopMixin):
 
     def _reconnect_count_24h(self):
         return len(self._reconnect_log)
-
-    def _end_running_clip(self):
-        pass
 
 
 def test_forced_reconnect_logs_the_streak_before_clearing_it(monkeypatch, caplog):

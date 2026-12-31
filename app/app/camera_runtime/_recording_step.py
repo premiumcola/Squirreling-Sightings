@@ -16,6 +16,10 @@ from ._recording._rolls import (
 )
 from ._consts import _FFMPEG_AVAILABLE, MIN_LIVE_SEGMENT_S, log
 
+# How long past clip_max a clip may stay open before the loop closes it
+# without a usable frame. Below the recorder's own grace (_ffmpeg_clip).
+_OVERDUE_GRACE_S = 10
+
 
 class RecordingStepMixin:
     """The RTSP branch of ``_loop``: pre-buffer, clip start, clip finalise.
@@ -399,20 +403,32 @@ class RecordingStepMixin:
         if (since_last >= post_tail and since_start >= min_live) or since_start >= clip_max:
             self._close_clip(since_last, since_start)
 
-    def _end_running_clip(self) -> None:
-        """The capture loop is leaving (camera restarted or removed):
-        finish a clip that is still open. Nobody else would — the next
-        runtime starts with an empty state, and the recorder would keep
-        writing its file with no owner left to stop it."""
+    def _close_overdue_clip(self) -> None:
+        """Close a clip the recording step no longer gets to see.
+
+        That step runs on usable frames only. When the light goes off, the
+        main loop rejects every frame ahead of it, and the clip stayed open
+        until the light came back — a raw file of days. The grace keeps
+        this behind the regular cut at ``clip_max``, which opens a
+        follow-up; here there is nothing left to follow."""
+        limit = resolve_clip_max_seconds(self.global_cfg) + _OVERDUE_GRACE_S
+        if self._recording and self._clip_age(datetime.now()) >= limit:
+            self._end_running_clip("keine auswertbaren Bilder mehr")
+
+    def _end_running_clip(self, reason: str) -> None:
+        """Finish a clip from outside the recording step. When the capture
+        loop leaves (camera restarted or removed) nobody else would: the
+        next runtime starts with an empty state, and the recorder would
+        keep writing its file with no owner left to stop it."""
         if not self._recording:
             return
         now = datetime.now()
         last = self._last_motion_ts
-        log.info("[%s] Kamera wird beendet — laufender Clip wird abgeschlossen", self.camera_id)
+        log.info("[%s] Laufender Clip wird abgeschlossen: %s", self.camera_id, reason)
         try:
             self._close_clip((now - last).total_seconds() if last else 0.0, self._clip_age(now))
         except Exception as e:
-            log.warning("[%s] Clip beim Beenden nicht abgeschlossen: %s", self.camera_id, e)
+            log.warning("[%s] Clip konnte nicht abgeschlossen werden: %s", self.camera_id, e)
 
     def _close_clip(self, since_last: float, since_start: float) -> None:
         """End the running clip: stop ffmpeg (or hand the OpenCV frames

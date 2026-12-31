@@ -111,6 +111,7 @@ class MainLoopMixin:
         threading.Thread(target=_watchdog, daemon=True, name=f"cam-wd-{self.camera_id}").start()
 
         while self.running:
+            self._close_overdue_clip()
             # Timelapse threads may request a forced reconnect when they detect a stale stream
             if self._force_reconnect:
                 self._force_reconnect = False
@@ -490,4 +491,4 @@ class MainLoopMixin:
                 self._handle_loop_error(e)
             time.sleep(interval)
         # Here and not in stop(): only this thread touches the clip state.
-        self._end_running_clip()
+        self._end_running_clip("Kamera wird beendet")

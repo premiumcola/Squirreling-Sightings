@@ -1,7 +1,9 @@
 """The stream-copy recorder never outlives its clip.
 
-Two ways it could: a camera restart ended the capture loop but nobody
-ended the ffmpeg it had started, and a camera that goes silent leaves
+Three ways it could: the light goes off, every frame is rejected before
+the recording step and nothing ever closes the clip;
+a camera restart ended the capture loop but nobody ended the ffmpeg it
+had started; and a camera that goes silent leaves
 ffmpeg waiting on the socket for ever — its own ``-t`` counts stream
 time, and no stream time passes. The archive of 16.11.2026 held raw
 files of up to 157 GB from a recorder that ran for days.
@@ -13,12 +15,16 @@ exactly like ffmpeg does.
 from __future__ import annotations
 
 import subprocess
+import threading
 import time
+import types
 from datetime import datetime, timedelta
 
+import numpy as np
 import pytest
 
 import app.camera_runtime._recording._ffmpeg_clip as clip_mod
+from app.camera_runtime._capture import CaptureMixin
 from app.camera_runtime._main_loop import MainLoopMixin
 from app.camera_runtime._recording._ffmpeg_clip import FfmpegClipMixin
 from app.camera_runtime._recording_step import RecordingStepMixin
@@ -117,3 +123,39 @@ def test_a_recorder_stuck_on_a_silent_camera_is_ended(recorder, monkeypatch, tmp
 
     assert cam._start_ffmpeg_recording(datetime(2026, 6, 1, 7, 0), {}) is True
     assert _ends(cam._ffmpeg_proc), "nothing ended the recorder at its wall-clock limit"
+
+
+class _DarkCam(_Cam, CaptureMixin):
+    """A camera whose light went off: grey frames only, real gates."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.cfg["frame_interval_ms"] = 50
+        self.running = True
+        self.lock = threading.Lock()
+        self.detect_setup = types.SimpleNamespace(bottom_crop_px=0)
+        self.connect_time = self.frame_ts = self._frame_interval_ema_ms = 0.0
+        self._force_reconnect = False
+        self._rtsp_opened_at = self._last_rtsp_success_ts = None
+        self._error_streak = 0
+        noise = np.random.default_rng(1).integers(60, 120, (360, 640, 1), dtype=np.uint8)
+        self.grey = np.repeat(noise, 3, axis=2)
+        self.recording_seen: list[bool] = []
+
+    def _grab_frame(self):
+        self.recording_seen.append(self._recording)
+        if len(self.recording_seen) == 3:
+            self.running = False
+        return self.grey
+
+
+@pytest.mark.parametrize(("age_s", "still_open"), [(300, False), (60, True)])
+def test_a_clip_ends_although_every_frame_is_rejected(recorder, tmp_path, age_s, still_open):
+    cam, proc = _DarkCam(tmp_path), recorder()
+    assert not cam._is_frame_valid(cam.grey), "the premise: this frame never reaches the recorder"
+    _open_clip(cam, proc, tmp_path)
+    cam._rec_start_time = datetime.now() - timedelta(seconds=age_s)
+
+    cam._loop()
+
+    assert cam.recording_seen[-1] is still_open

@@ -17,8 +17,9 @@ html {
   scroll-behavior: smooth;
 }
 /* iOS "Bewegung reduzieren": one app-wide floor under the per-component
-   opt-outs. 0.01 ms rather than `none` so animationend / transitionend
-   still fire — the toast and the splash remove themselves on those. */
+   opt-outs. 0.01 ms rather than `none` so animationend still fires —
+   the toast removes itself on it. A component that keeps a fade on
+   purpose has to mark it !important to win over this. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

@@ -794,7 +794,7 @@
 @media (prefers-reduced-motion: reduce) {
   .vp-scrub-preview {
     transform: none;
-    transition: opacity 140ms ease;
+    transition: opacity 140ms ease !important;
   }
 }
 

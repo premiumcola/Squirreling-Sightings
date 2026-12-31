@@ -42,12 +42,15 @@ def is_date_dir(name: str) -> bool:
 
 
 def _day_bound(iso: str | None, shift: timedelta) -> str | None:
-    """``YYYY-MM-DD`` of an ISO timestamp moved by ``shift``, or None."""
+    """``YYYY-MM-DD`` of an ISO timestamp moved by ``shift``, or None.
+
+    None also when the shift leaves the calendar (``0001-01-01`` minus a
+    day, ``9999-12-31`` plus one) — such a bound prunes nothing anyway."""
     try:
-        day = datetime.strptime((iso or "")[:_DATE_LEN], "%Y-%m-%d")
-    except ValueError:
+        day = datetime.strptime((iso or "")[:_DATE_LEN], "%Y-%m-%d") + shift
+    except (ValueError, OverflowError):
         return None
-    return (day + shift).strftime("%Y-%m-%d")
+    return day.strftime("%Y-%m-%d")
 
 
 def event_json_files(cam_dir: Path, start: str | None = None, end: str | None = None):

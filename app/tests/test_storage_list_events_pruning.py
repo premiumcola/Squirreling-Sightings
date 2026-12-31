@@ -111,3 +111,11 @@ def test_a_folder_a_day_off_its_time_is_still_found(store):
     (late / "late.json").write_text(json.dumps({"event_id": "late", "time": "2026-09-11T00:00:01"}))
     got = store.list_events(CAM, start="2026-09-11T00:00:00")
     assert [e["event_id"] for e in got] == ["late"]
+
+
+def test_calendar_edge_bounds_do_not_raise(store):
+    # the slack day would leave datetime's range; the bound then prunes nothing
+    start, end = "0001-01-01T00:00:00", "9999-12-31T23:59:59"
+    expected = _unpruned(store, start, end)
+    assert store.list_events(CAM, start=start, end=end, limit=1000) == expected
+    assert store.count_events(CAM, start=start, end=end) == 30

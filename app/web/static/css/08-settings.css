@@ -501,13 +501,27 @@
   .set-hd .set-hd-suffix {
     display: none;
   }
+  /* The badge may shrink and ellipsise: "KI-Objekterkennung aus" is
+     wider than what a 375 px row has left and pushed the chevron off
+     the plate. inline-block because text-overflow needs a block box —
+     the dot's gap becomes a margin. */
   .set-hd .set-status-badge {
+    display: inline-block;
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 9px;
     padding: 2px 6px;
-    gap: 4px;
   }
   .set-hd .set-status-badge::before {
     width: 4px;
     height: 4px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .set-hd > span:not([class]) {
+    flex-shrink: 0;
   }
 }

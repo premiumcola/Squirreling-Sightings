@@ -11,7 +11,6 @@ import logging
 import threading
 import time
 
-import cv2
 import numpy as np
 
 from ._decision_log import log_decision
@@ -19,7 +18,7 @@ from ._edgetpu import make_delegate_interpreter
 from ._filters import LabelFilterMixin
 from ._label_loader import load_label_map
 from ._postprocess import pycoral_snapshot, ssd_snapshot, to_detections
-from ._preprocess import letterbox
+from ._preprocess import letterbox_rgb
 from ._timing import InferenceTimingMixin
 from ._types import Detection
 from ._warmup import WarmupMixin
@@ -292,12 +291,11 @@ class CoralObjectDetector(LabelFilterMixin, InferenceTimingMixin, WarmupMixin):
         """
         score_threshold = threshold if threshold is not None else self.min_score
         _t_pre = time.perf_counter()
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         width, height = self.common.input_size(self.interpreter)
         # Aspect-preserving letterbox — see letterbox() for the why.
         # pycoral returns bbox in model-pixel space, so the inverse
         # transform below subtracts pad before dividing by scale.
-        canvas, scale, pad_x, pad_y = letterbox(rgb, width, height)
+        canvas, scale, pad_x, pad_y = letterbox_rgb(frame, width, height)
         _t_wait = time.perf_counter()
         with self._infer_lock:
             _t_invoke = time.perf_counter()
@@ -339,13 +337,12 @@ class CoralObjectDetector(LabelFilterMixin, InferenceTimingMixin, WarmupMixin):
         output_details = self.interpreter.get_output_details()
         in_h = input_details[0]['shape'][1]
         in_w = input_details[0]['shape'][2]
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         # Aspect-preserving letterbox — same rationale as _detect_coral.
         # SSD-MobileNet emits normalised bbox coords (0..1) in the
         # padded model square, so the inverse transform multiplies by
         # the model dim first, then subtracts pad, then divides by
         # scale to land back in original frame pixels.
-        canvas, scale, pad_x, pad_y = letterbox(rgb, in_w, in_h)
+        canvas, scale, pad_x, pad_y = letterbox_rgb(frame, in_w, in_h)
         inp = np.expand_dims(canvas, axis=0)
         if input_details[0]['dtype'] == np.float32:
             inp = (inp.astype(np.float32) - 127.5) / 127.5

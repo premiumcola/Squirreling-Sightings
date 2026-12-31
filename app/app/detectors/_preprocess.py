@@ -48,3 +48,22 @@ def letterbox(
     canvas = np.full((dst_h, dst_w, 3), _PAD_VALUE, dtype=resized.dtype)
     canvas[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized
     return canvas, scale, pad_x, pad_y
+
+
+def letterbox_rgb(
+    bgr: np.ndarray,
+    dst_w: int,
+    dst_h: int,
+) -> tuple[np.ndarray, float, int, int]:
+    """``letterbox`` for a BGR camera frame into an RGB model input.
+
+    The channel swap runs on the small canvas, not on the full frame.
+    That is the same tensor, bit for bit: the linear resize weights every
+    channel with identical coefficients and the pad grey is the same in
+    all three, so swap-then-scale equals scale-then-swap. The difference
+    is the pixel count — a 2560×1440 frame is 41× a 300 px model input,
+    and converting it first cost ~8.6 ms of every detector call against
+    ~0.25 ms for the whole prep now (single thread, synthetic frame).
+    """
+    canvas, scale, pad_x, pad_y = letterbox(bgr, dst_w, dst_h)
+    return cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB), scale, pad_x, pad_y

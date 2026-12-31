@@ -16,9 +16,10 @@
        still fit at 375 px without truncating.
 
    Both controls are live at once on purpose: the range is the coarse
-   one, the number input is the fine one the operator asked for. The
-   range is aria-hidden + tabindex=-1 — it mirrors the number input, so
-   exposing both to a screen reader would announce every row twice. */
+   one, the number is the fine one (hold and slide, see
+   34b-number-scrub.css, or tap and type). The range is aria-hidden +
+   tabindex=-1 — it mirrors the number input, so exposing both to a
+   screen reader would announce every row twice. */
 
 .ret-form {
   padding-top: 4px;
@@ -106,10 +107,13 @@
   gap: 6px;
   flex: none;
 }
+/* One width for every unit word, else each row's number and slider sit
+   somewhere else. „= nie löschen“ breaks into two lines to fit it. */
 .ret-unit {
+  width: 54px;
   font-size: 12px;
+  line-height: 1.2;
   color: var(--muted);
-  white-space: nowrap;
 }
 .ret-unit--off {
   color: rgba(255, 255, 255, 0.75);
@@ -117,9 +121,10 @@
 }
 
 /* 16 px minimum, else iOS zooms the whole page on focus. The 44 px
-   height is the touch target; width fits "1000" plus the stepper. */
-.ret-num {
-  width: 74px;
+   height is the touch target. `.ret-form` out-ranks `.form input`, which
+   stretches a field to the full width and pads it for a select arrow. */
+.ret-form .ret-num {
+  width: 84px;
   min-height: 44px;
   padding: 6px 8px;
   border: none;
@@ -128,7 +133,8 @@
   color: var(--text);
   font-size: 16px;
   font-weight: 700;
-  text-align: right;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 .ret-num:focus-visible {
   outline: 2px solid var(--accent);
@@ -140,8 +146,9 @@
    and thumb are painted here rather than inherited from 25-mobile.css's
    global `input[type='range']` rule: that one is scoped to a max-width
    query, and a slider that is 44 px tall on a phone and 6 px on a laptop
-   would be two different controls. */
-.ret-range {
+   would be two different controls. `.ret-form` is what makes them win:
+   `input[type='range']` out-ranks a single class. */
+.ret-form .ret-range {
   grid-area: range;
   width: 100%;
   min-width: 0;
@@ -153,12 +160,12 @@
   background: transparent;
   cursor: pointer;
 }
-.ret-range::-webkit-slider-runnable-track {
+.ret-form .ret-range::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.1);
 }
-.ret-range::-webkit-slider-thumb {
+.ret-form .ret-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 26px;
@@ -168,12 +175,12 @@
   background: var(--accent);
   border: 2px solid #0a0a0a;
 }
-.ret-range::-moz-range-track {
+.ret-form .ret-range::-moz-range-track {
   height: 6px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.1);
 }
-.ret-range::-moz-range-thumb {
+.ret-form .ret-range::-moz-range-thumb {
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -182,7 +189,7 @@
 }
 
 @media (hover: hover) {
-  .ret-num:hover {
+  .ret-form .ret-num:hover {
     background: rgba(255, 255, 255, 0.13);
   }
 }

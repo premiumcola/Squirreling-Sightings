@@ -1,0 +1,108 @@
+/* ── Number you hold and slide (core/scrub-number.js) ──────────────────────
+   No arrows and no hint at rest. The bubble with the ruler exists only
+   while the number is held, and sits above it because a finger covers
+   the field itself. */
+
+.num-scrub {
+  position: relative;
+  display: inline-flex;
+}
+.num-scrub input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.num-scrub input[type='number']::-webkit-inner-spin-button,
+.num-scrub input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+/* pan-y: sideways belongs to the number, up and down stays the page's. */
+.num-scrub-grip {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.num-scrub-bubble {
+  --tick: 8px;
+  position: fixed;
+  z-index: var(--z-toast);
+  width: 216px;
+  padding: 10px 0 12px;
+  border-radius: 14px;
+  background: #3a3a3a;
+  color: #fff;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  text-align: center;
+  pointer-events: none;
+  animation: num-scrub-in 0.12s ease-out;
+}
+.num-scrub-read {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+}
+.num-scrub-read b {
+  font-size: 26px;
+  line-height: 1.1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.num-scrub-ruler {
+  position: relative;
+  display: block;
+  height: 26px;
+  margin-top: 6px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 25%, #000 75%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 25%, #000 75%, transparent);
+}
+/* The strip is as long as the allowed range, so its end is the limit.
+   Tall ticks stand on the tens, whatever number the range starts at. */
+.num-scrub-ruler i {
+  position: absolute;
+  left: calc(50% - 1px);
+  bottom: 0;
+  width: calc(var(--span) * var(--tick) + 2px);
+  height: 18px;
+  transform: translateX(calc(var(--at) * var(--tick) * -1));
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.7) 2px, transparent 2px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.3) 2px, transparent 2px);
+  background-size:
+    calc(var(--tick) * 10) 18px,
+    var(--tick) 9px;
+  background-position:
+    calc(var(--min) * var(--tick) * -1) 100%,
+    0 100%;
+  background-repeat: repeat-x;
+}
+.num-scrub-ruler::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 2px);
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+@keyframes num-scrub-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .num-scrub-bubble {
+    animation: none;
+  }
+}

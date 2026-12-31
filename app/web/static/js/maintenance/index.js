@@ -18,17 +18,10 @@
 import { byId } from '../core/dom.js';
 import { apiPost } from '../core/api.js';
 import { registerAction } from '../core/action-registry.js';
+import { attachScrubNumber, clampedValue } from '../core/scrub-number.js';
 import { saveErrorReason, withSaveFeedback } from '../core/save-feedback.js';
 
 const FORM_ID = 'retentionForm';
-
-function _clamp(input) {
-  const min = Number(input.min);
-  const max = Number(input.max);
-  let v = Math.round(Number(input.value));
-  if (!Number.isFinite(v)) v = min;
-  return Math.min(max, Math.max(min, v));
-}
 
 // "0" on a row that allows it is the OFF position — `nie löschen` —
 // not a zero-day window. The backend short-circuits on it before it
@@ -57,7 +50,7 @@ function _syncFromRange(range) {
 
 function _syncFromNumber(input) {
   const range = byId(input.id + '_range');
-  const value = _clamp(input);
+  const value = clampedValue(input);
   if (range) range.value = value;
   _paintRow(input);
 }
@@ -70,7 +63,7 @@ function _collect(form) {
   const payload = {};
   form.querySelectorAll('[data-section][data-field]').forEach((el) => {
     const section = (payload[el.dataset.section] ||= {});
-    section[el.dataset.field] = el.type === 'checkbox' ? el.checked : _clamp(el);
+    section[el.dataset.field] = el.type === 'checkbox' ? el.checked : clampedValue(el);
   });
   return payload;
 }
@@ -86,10 +79,11 @@ function _initRetentionForm() {
     // Only clamp into range on blur — clamping mid-typing turns "30"
     // into "3" the moment the first digit lands below the minimum.
     input.addEventListener('change', () => {
-      input.value = _clamp(input);
+      input.value = clampedValue(input);
       _syncFromNumber(input);
     });
     _paintRow(input);
+    attachScrubNumber(input, () => byId(input.id + '_unit')?.textContent || '');
   });
   // The button answers (green / red, see core/save-feedback.js); the
   // status line carries only the reason of a failure, so nothing is

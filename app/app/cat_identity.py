@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 import cv2
@@ -104,6 +105,65 @@ def hamming_hex(a: str, b: str) -> int:
     return bin(int(a, 16) ^ int(b, 16)).count("1")
 
 
+#: Gesetzte Bits je Bytewert — die Hamming-Distanz zweier 64-Bit-Hashes
+#: ist die Summe über die acht Bytes ihres XOR.
+_POPCOUNT8 = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+
+
+class _HashIndex:
+    """Alle Proben-Hashes einer Registry, einmal geparst.
+
+    Der Live-Abgleich läuft für jede erkannte Person und Katze in JEDEM
+    Bild. Vorher baute er dafür die Probenliste jedes Profils neu und
+    parste beide Hex-Strings jeder Probe — bei zehn Profilen à 500 Proben
+    rund 5,7 ms pro Ausschnitt. Hier liegen die Hashes als uint64-Feld,
+    der Vergleich ist ein XOR plus Bit-Zählung über das ganze Feld
+    (~0,25 ms). Reihenfolge und Gleichstand wie zuvor: gewinnt die
+    ERSTE Probe mit dem kleinsten Abstand, in Profil- und Probenreihenfolge.
+
+    Ein Hash, der nicht in 64 Bit passt, kommt aus keinem dHash dieses
+    Codes; steht trotzdem einer in der Datei, rechnet der Index
+    unverändert mit Python-Ganzzahlen.
+    """
+
+    __slots__ = ("owners", "values", "array")
+
+    def __init__(self, profiles, region: str):
+        self.owners: list = []
+        self.values: list[int] = []
+        for p in profiles:
+            for sample in profile_samples(p):
+                other = sample_hash(sample, region)
+                if not other:
+                    continue
+                try:
+                    value = int(other, 16)
+                except (TypeError, ValueError):
+                    continue
+                self.values.append(value)
+                self.owners.append(p)
+        fits = all(0 <= v < (1 << 64) for v in self.values)
+        self.array = np.array(self.values, dtype=np.uint64) if fits else None
+
+    def nearest(self, h: str):
+        """``(profile, distance)`` der nächsten Probe, ``(None, 999)``
+        ohne Proben."""
+        if not self.owners:
+            return None, 999
+        hv = int(h, 16)
+        if self.array is not None and 0 <= hv < (1 << 64):
+            xor = np.bitwise_xor(self.array, np.uint64(hv))
+            dists = _POPCOUNT8[xor.view(np.uint8)].reshape(-1, 8).sum(axis=1, dtype=np.int32)
+            i = int(np.argmin(dists))
+            return self.owners[i], int(dists[i])
+        best, best_dist = None, 999
+        for value, owner in zip(self.values, self.owners):
+            d = bin(hv ^ value).count("1")
+            if d < best_dist:
+                best, best_dist = owner, d
+        return best, best_dist
+
+
 #: Wie viele Ausschnitt-Verweise die Oberfläche je Profil bekommt — der
 #: erste ist das Avatar, der Rest der kleine Stapel dahinter. Abgeleitet
 #: aus den Proben, nicht getrennt geführt.
@@ -152,7 +212,29 @@ class IdentityRegistry:
         self.threshold = threshold
         self.region = region if region in REGIONS else DEFAULT_REGION
         self.data = {"profiles": []}
+        # Geparster Abgleichs-Index; jede Änderung läuft über _load oder
+        # _save und verwirft ihn. Die Generation verhindert, dass ein
+        # Abgleich, der parallel zu einer Änderung baut, einen Index aus
+        # dem alten Stand ablegt.
+        self._index: _HashIndex | None = None
+        self._generation = 0
+        self._index_lock = threading.Lock()
         self._load()
+
+    def _invalidate(self):
+        with self._index_lock:
+            self._generation += 1
+            self._index = None
+
+    def _hash_index(self) -> _HashIndex:
+        index = self._index
+        if index is None:
+            generation = self._generation
+            index = _HashIndex(self.data.get("profiles", []), self.region)
+            with self._index_lock:
+                if generation == self._generation:
+                    self._index = index
+        return index
 
     def _load(self):
         if self.path.exists():
@@ -160,8 +242,10 @@ class IdentityRegistry:
                 self.data = json.loads(self.path.read_text(encoding="utf-8"))
             except Exception:
                 self.data = {"profiles": []}
+        self._invalidate()
 
     def _save(self):
+        self._invalidate()
         atomic_write_json(self.path, self.data)
 
     def list_profiles(self):
@@ -212,20 +296,7 @@ class IdentityRegistry:
         h = dhash_bgr(part) if part is not None else None
         if not h:
             return None
-        best = None
-        best_dist = 999
-        for p in self.data.get("profiles", []):
-            for sample in profile_samples(p):
-                other = sample_hash(sample, self.region)
-                if not other:
-                    continue
-                try:
-                    d = hamming_hex(h, other)
-                except Exception:
-                    continue
-                if d < best_dist:
-                    best_dist = d
-                    best = p
+        best, best_dist = self._hash_index().nearest(h)
         if best is not None and best_dist <= self.threshold:
             return {
                 "name": best.get("name"),

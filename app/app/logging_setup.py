@@ -175,14 +175,25 @@ class BurstRateLimitFilter(logging.Filter):
         this, a key that goes quiet for good never reports its tail."""
         while True:
             time.sleep(1.0)
-            now = time.time()
-            with self._lock:
-                for key, ent in list(self._state.items()):
-                    if (now - ent[0]) >= self._window and ent[2] > 0:
-                        self._emit_summary_locked(key, ent)
-                        # Reset the window so the next burst starts fresh.
-                        ent[0] = now
-                        ent[1] = 0
+            self._sweep_once(time.time())
+
+    def _sweep_once(self, now: float):
+        """Flush closed windows; drop keys whose window closed with
+        nothing outstanding. Their next record starts a fresh burst
+        either way, so dropping changes no output — it only stops
+        pre-formatted messages (the unhealthy [heartbeat]) from piling
+        up keys this loop walks every second under the shared lock."""
+        with self._lock:
+            for key, ent in list(self._state.items()):
+                if (now - ent[0]) < self._window:
+                    continue
+                if ent[2] > 0:
+                    self._emit_summary_locked(key, ent)
+                    # Reset the window so the next burst starts fresh.
+                    ent[0] = now
+                    ent[1] = 0
+                else:
+                    del self._state[key]
 
 
 # Backwards-compat alias — older import sites (if any) referenced the

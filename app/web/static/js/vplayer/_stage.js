@@ -104,6 +104,12 @@ function _installRefitTriggers(frame, media, img, refit) {
  * keeps the connection open in some browsers, and an MJPEG <img>
  * request stays live indefinitely — one camera stream per abandoned
  * open, which is how a long session ends up starving the others.
+ *
+ * Removing `src` alone is NOT a release: the attribute change does not
+ * run the media load algorithm, so the clip keeps downloading and the
+ * decoder keeps its buffers until the element is collected. `load()`
+ * on the now source-less element is what aborts the fetch — the same
+ * three steps mediathek/ios-video.js and mediaview/canvas use.
  */
 function _releaseMedia(video, img) {
   try {
@@ -112,6 +118,11 @@ function _releaseMedia(video, img) {
     /* never mounted a source */
   }
   video.removeAttribute('src');
+  try {
+    video.load();
+  } catch {
+    /* nothing to abort */
+  }
   img.removeAttribute('src');
 }
 

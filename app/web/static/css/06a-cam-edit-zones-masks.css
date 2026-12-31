@@ -468,6 +468,12 @@
 .wiz-step.active {
   display: block;
 }
+/* The RTSP examples are one unbroken word wider than a phone; as the
+   form grid's min-content they pushed every camera-step input past the
+   card's edge. */
+.wizard-body code {
+  overflow-wrap: anywhere;
+}
 .wizard-actions {
   display: flex;
   justify-content: space-between;

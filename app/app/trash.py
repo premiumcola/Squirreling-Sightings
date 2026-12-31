@@ -41,6 +41,7 @@ from .event_files import is_contact_sheet
 from .scrub_sprite import SPRITE_DIR
 from .settings._consts import TRASH_DEFAULTS
 from .sightings_ledger import preserve_before_delete
+from .trash_restore import restore_recorded_files
 
 log = logging.getLogger("trash")
 
@@ -321,24 +322,6 @@ def list_trashed() -> list[dict]:
     return out
 
 
-def _restore_recorded_files(ev_dir: Path, store_root: Path, rels: list) -> int:
-    """Put every file listed in ``meta['files']`` back at its recorded
-    storage-relative path. Returns how many made it back."""
-    moved = 0
-    for rel in rels:
-        src = ev_dir / Path(rel).name
-        if not src.exists():
-            continue
-        target = store_root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            shutil.move(str(src), str(target))
-            moved += 1
-        except Exception as e:
-            log.warning("[storage] Wiederherstellen von %s fehlgeschlagen: %s", rel, e)
-    return moved
-
-
 def restore(cam_id: str, event_id: str) -> bool:
     """Move every file in the trash entry back under its original
     motion_detection path. The original date subdir is reconstructed
@@ -356,7 +339,7 @@ def restore(cam_id: str, event_id: str) -> bool:
     event = meta.get("event") or {}
     # Files the retention sweep retired carry their own original
     # relpaths — they may be loose companions no `event` payload names.
-    moved_back = _restore_recorded_files(ev_dir, store_root, meta.get("files") or [])
+    moved_back = restore_recorded_files(ev_dir, store_root, meta.get("files") or [])
     # Snapshot + video go back to their canonical relpaths.
     for relkey in ("snapshot_relpath", "video_relpath"):
         relpath = event.get(relkey)

@@ -60,17 +60,6 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
-def _unvouched(sidecar: Path, event_id: str, kept: set[str]) -> bool:
-    """No event manifest stands behind ``sidecar`` any more.
-
-    ``kept`` is what purge_orphans' first pass saw; an event recorded
-    while that pass ran is missing from it. Its manifest sits next to the
-    clip, as the sidecar does, so one stat keeps it from losing its fresh
-    tracks.json or best.jpg."""
-    name = f"{event_id}.json"
-    return name not in kept and not sidecar.with_name(name).exists()
-
-
 class EventStore:
     def __init__(self, root: str):
         self.root = Path(root)
@@ -403,60 +392,11 @@ class EventStore:
         }
 
     def purge_orphans(self) -> int:
-        """Delete event JSON files whose media file no longer exists. Returns count removed."""
-        removed = 0
-        if not self.events_dir.exists():
-            return 0
-        for cam_dir in (d for d in self.events_dir.iterdir() if d.is_dir()):
-            # Names of the event manifests still standing after the first
-            # pass. The sidecar passes below look their event up here —
-            # they used to rglob the camera tree once per sidecar, which
-            # on a full archive was thousands of walks per media scan.
-            kept: set[str] = set()
-            for jf in list(cam_dir.rglob("*.json")):
-                # Skip our own tracking sidecars — they're handled in
-                # the second pass below so an orphaned tracks.json
-                # (event already deleted) doesn't survive forever.
-                if jf.name.endswith(".tracks.json"):
-                    continue
-                try:
-                    obj = json.loads(jf.read_text(encoding="utf-8"))
-                except Exception as e:
-                    # purge_orphans intentionally treats unparseable
-                    # JSON as an orphan (can't validate its media
-                    # refs). Log so the deletion is visible.
-                    log.warning("[storage] removing malformed event JSON %s: %s", jf, e)
-                    jf.unlink(missing_ok=True)
-                    removed += 1
-                    continue
-                snap_rel = obj.get("snapshot_relpath")
-                vid_rel = obj.get("video_relpath")
-                snap_missing = snap_rel and not (self.root / snap_rel).exists()
-                vid_missing = vid_rel and not (self.root / vid_rel).exists()
-                # Orphan: has a media reference that no longer exists on disk
-                if snap_missing or vid_missing:
-                    jf.unlink(missing_ok=True)
-                    removed += 1
-                else:
-                    kept.add(jf.name)
-            # Second pass — tracks.json sidecars whose matching event
-            # manifest is already gone (delete_event was bypassed at
-            # some point, e.g. manual rm -rf). Stem of "<event_id>.
-            # tracks.json" is "<event_id>.tracks"; the event JSON we
-            # look for is "<event_id>.json".
-            for tp in list(cam_dir.rglob("*.tracks.json")):
-                if _unvouched(tp, tp.stem.removesuffix(".tracks"), kept):
-                    tp.unlink(missing_ok=True)
-                    removed += 1
-            # Same orphan check for the Telegram-only `.best.jpg`
-            # cache. Pattern: `<event_id>.best.jpg` → stem is
-            # `<event_id>.best`, the event JSON we look for is
-            # `<event_id>.json`.
-            for bp in list(cam_dir.rglob("*.best.jpg")):
-                if _unvouched(bp, bp.stem.removesuffix(".best"), kept):
-                    bp.unlink(missing_ok=True)
-                    removed += 1
-        return removed
+        """Delete events without any file left — see
+        :func:`app.app.orphan_purge.purge_orphans`."""
+        from .orphan_purge import purge_orphans
+
+        return purge_orphans(self)
 
     def scan_media_files(self, camera_ids: list[str], public_base_url: str = "") -> int:
         """Register unclaimed media under ``motion_detection/`` — see

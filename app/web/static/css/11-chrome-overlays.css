@@ -51,12 +51,22 @@
   color: var(--muted);
   cursor: pointer;
   font-size: 18px;
-  padding: 0 2px;
+  /* 44 x 44 hit area; the negative margins hand the extra size back so the
+     toast keeps its height and the glyph its place. */
+  min-width: 44px;
+  min-height: 44px;
+  margin: -11px -12px -11px -8px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   line-height: 1;
   flex-shrink: 0;
 }
-.toast-close:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .toast-close:hover {
+    color: var(--text);
+  }
 }
 /* Phones: the floating dock owns the bottom ~90 px, so the stack sits above
    it instead of on top of it, and spans the width with the same 12 px gutter

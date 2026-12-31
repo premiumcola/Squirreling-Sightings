@@ -30,6 +30,8 @@ export function showToast(msg, type = 'info', opts = {}) {
   text.textContent = String(msg ?? '');
   const close = document.createElement('button');
   close.className = 'toast-close';
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Meldung schließen');
   close.textContent = '×';
   close.addEventListener('click', () => t.remove());
   t.append(icon, text);

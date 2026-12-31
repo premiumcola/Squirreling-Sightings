@@ -397,13 +397,21 @@
   display: grid;
   place-items: center;
   z-index: 1000;
-  padding: 18px;
+  padding: max(18px, env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px))
+    max(18px, env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
 }
 .wizard.hidden {
   display: none;
 }
+/* The card scrolls inside itself: the camera step is taller than an
+   iPhone SE, and a grid-centred card that outgrows the screen puts its
+   head and its buttons out of reach. */
 .wizard-card {
   width: min(920px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 22px;
   border-radius: 24px;
 }
@@ -418,12 +426,32 @@
   height: 62px;
   font-size: 28px;
 }
+.wizard-head > div:last-child {
+  min-width: 0;
+}
+/* Phones: the 62 px logo left the title 229 px at 375 px wide — one
+   long word that ran past the card's padding. */
+@media (max-width: 480px) {
+  .wizard-head {
+    gap: 12px;
+  }
+  .wizard-head .logo.lg {
+    width: 48px;
+    height: 48px;
+    font-size: 22px;
+  }
+  .wizard-head h2 {
+    font-size: 21px;
+  }
+}
 .wizard-steps {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 18px;
 }
 .wiz-tab {
+  min-height: 44px;
   padding: 10px 14px;
   border-radius: 999px;
   border: none;
@@ -614,6 +642,15 @@
 }
 .switch input:checked + .slider:before {
   transform: translateX(20px);
+}
+/* "Zurück" — .ghost only sets the surface; without a text colour the
+   button kept the browser's black label on the dark plate. */
+.wizard-actions .ghost {
+  padding: 12px 18px;
+  border-radius: 14px;
+  color: var(--text);
+  font-weight: 600;
+  min-height: 44px;
 }
 .wizard-actions button:not(.ghost) {
   padding: 12px 18px;

@@ -16,6 +16,21 @@
 html {
   scroll-behavior: smooth;
 }
+/* iOS "Bewegung reduzieren": one app-wide floor under the per-component
+   opt-outs. 0.01 ms rather than `none` so animationend / transitionend
+   still fire — the toast and the splash remove themselves on those. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 html,
 body {
   margin: 0;

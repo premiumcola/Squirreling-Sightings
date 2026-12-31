@@ -54,8 +54,6 @@ function layer() {
     set innerHTML(v) {
       this._html = v;
     },
-    // Breite 0 → _paintZones kehrt sofort zurueck und braucht kein Canvas.
-    getBoundingClientRect: () => ({ width: 0, height: 0 }),
     // Muss den Kindknoten WIRKLICH behalten: renderBoxLayer legt das
     // <svg> genau einmal an und schreibt danach nur noch in dessen
     // innerHTML. Ein appendChild, das nichts tut, wirft jeden Malvorgang

@@ -18,7 +18,8 @@
 // moved to core by this change because a third painter finally needed
 // them and they were parked inside a module that wires DOM at load. The
 // trail ramp is canvas/trail-layer.js's `buildTrailPoints`, the polygon
-// painter is canvas/zone-layer.js's `renderZoneLayer` and the polygons'
+// painter is canvas/zone-layer.js's `renderZoneLayer` (driven from
+// _overlay-zones.js, which skips unchanged redraws) and the polygons'
 // authored source dims come from core/polygon-source.js. All of it is
 // what the legacy player uses, so the two surfaces cannot drift apart —
 // and core/box-model.js::resolveBox already documents the `masked`
@@ -35,7 +36,6 @@
 import { state } from '../core/state.js';
 import { classColor } from '../core/class-colors.js';
 import { normalizePolygon } from '../core/polygon-source.js';
-import { renderZoneLayer } from '../mediaview/canvas/zone-layer.js';
 import { buildTrailPoints } from '../mediaview/canvas/trail-layer.js';
 import {
   classifyTrackStatus,
@@ -44,6 +44,7 @@ import {
 } from '../core/track-sampling.js';
 import { normalizeBox } from '../core/box-model.js';
 import { buildTrail, renderBoxLayer } from './_overlay-svg.js';
+import { paintZones } from './_overlay-zones.js';
 import { maskProbePoint, pointInAnyMask } from './_geometry.js';
 import { clipReadiness, GEOM_PER_FRAME, triggerBoxVisible } from './_model/readiness.js';
 import { liveTrackColor } from '../core/track-color.js';
@@ -124,33 +125,6 @@ function _paintTrails(host, tracks, t, src, on) {
   host.innerHTML = body
     ? `<svg viewBox="0 0 ${src.w} ${src.h}" preserveAspectRatio="xMidYMid meet">${body}</svg>`
     : '';
-}
-
-/**
- * Paint the polygons into a canvas sized to the layer host.
- *
- * The host is already the picture rect, so the fit rect renderZoneLayer
- * clips to is the whole canvas — see this file's header.
- */
-function _paintZones(host, polys, src, on) {
-  if (!host) return;
-  const box = host.getBoundingClientRect();
-  const show = { zones: on.zones ? polys.zones : [], masks: on.masks ? polys.masks : [] };
-  if (!src || box.width <= 0 || box.height <= 0 || (!show.zones.length && !show.masks.length)) {
-    host.innerHTML = '';
-    return;
-  }
-  let cv = host.firstElementChild;
-  if (!cv) {
-    cv = document.createElement('canvas');
-    host.appendChild(cv);
-  }
-  const dpr = window.devicePixelRatio || 1;
-  cv.width = Math.round(box.width * dpr);
-  cv.height = Math.round(box.height * dpr);
-  const ctx = cv.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  renderZoneLayer(cv, show, src.w, src.h, {}, { x: 0, y: 0, w: box.width, h: box.height });
 }
 
 /**
@@ -247,7 +221,7 @@ function _paintRecorded(stage, st, t, playing) {
   // the row can offer them back.
   st.onHidden?.(st.layers.bboxes ? 0 : samples.length);
   _paintTrails(stage.layers.trails, st.tracks, t, src, st.layers.trails);
-  _paintZones(stage.layers.zones, st.polys, src, st.layers);
+  paintZones(stage.layers.zones, st.polys, src, st.layers, stage.rect());
 }
 
 /**
@@ -280,7 +254,8 @@ function _paintLiveFrame(stage, st, frame) {
   // Without it the safety net existed only where the boxes were already
   // working.
   st.onHidden?.(st.layers.bboxes ? 0 : (frame.detections || []).length);
-  _paintZones(stage.layers.zones, st.polys, st.liveSrc || _sourceSize(stage), st.layers);
+  const src = st.liveSrc || _sourceSize(stage);
+  paintZones(stage.layers.zones, st.polys, src, st.layers, stage.rect());
 }
 
 /**

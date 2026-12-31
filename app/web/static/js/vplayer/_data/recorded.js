@@ -67,8 +67,14 @@ export async function fetchEventLookup(eventId) {
  * @returns {Promise<{item, tracks, provenance}>}
  */
 export async function loadRecorded(item) {
-  const tracks = await _fetchTracks(item);
-  const looked = item?.provenance ? null : await fetchEventLookup(item?.event_id);
+  // SIDE BY SIDE, not one after the other. The two requests do not
+  // depend on each other, and awaiting them in turn held the panel, the
+  // lanes and the boxes back by a full second round trip on every open
+  // of a narrow item. Neither rejects — both answer null on failure.
+  const [tracks, looked] = await Promise.all([
+    _fetchTracks(item),
+    item?.provenance ? null : fetchEventLookup(item?.event_id),
+  ]);
   const provenance = item?.provenance || looked?.provenance || null;
   const wholeClip = item?.whole_clip ? null : looked?.whole_clip || null;
   return { item: wholeClip ? { ...item, whole_clip: wholeClip } : item, tracks, provenance };

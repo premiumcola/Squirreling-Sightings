@@ -31,6 +31,7 @@ from ._consts import (  # noqa: F401 — public API re-export
     EDGE_GRACE_SAMPLES,
     EDGE_MARGIN_PX,
     IOU_MATCH_THRESHOLD,
+    LABEL_VOTE_WINDOW,
     LIVE_CLOSED_CAP,
     MERGE_IOU,
     MERGE_SUSTAIN,
@@ -54,6 +55,7 @@ from ._consts import (  # noqa: F401 — public API re-export
     TRACK_SPAWN_SCORE,
 )
 from ._adopt import nearby_track, spawn_blocking_track, try_reidentify
+from ._live_trim import trim_live_samples
 from ._merge import merge_active_duplicates
 from ._motion import (  # noqa: F401 — public API re-export
     bootstrap_gate,
@@ -161,6 +163,7 @@ class Track:
         "last_bbox_frac_area",
         "model",
         "last_iou",
+        "dropped_observed",
     )
 
     def __init__(self, track_id: str, label: str, frame_idx: int):
@@ -192,6 +195,8 @@ class Track:
         # came from the newborn distance gate (no velocity to predict
         # from yet), which is a different answer from "0.0 overlap".
         self.last_iou: float | None = None
+        # Observed samples the live trim cut out (_live_trim.py); 0 post-clip.
+        self.dropped_observed = 0
 
     def add_sample(
         self,
@@ -253,7 +258,7 @@ class Track:
                 if s.get("source") not in ("detect", "track"):
                     continue
                 recent_labels.append(s.get("label") or self.label)
-                if len(recent_labels) >= 5:
+                if len(recent_labels) >= LABEL_VOTE_WINDOW:
                     break
             if recent_labels:
                 counts: dict[str, int] = {}
@@ -864,6 +869,7 @@ class LiveTracker:
             frame_w=frame_w,
             frame_h=frame_h,
         )
+        trim_live_samples(self.state.active)
         # Stamp the association onto the detection so it survives the
         # rest of the frame's pipeline. `step()` drops the tracks one
         # line down and every stage after it (species, wildlife, re-id)

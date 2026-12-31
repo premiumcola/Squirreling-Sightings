@@ -40,8 +40,11 @@ def track_quality_score(track) -> float:
     duplicates". Higher score wins. Ranks on: number of detect
     samples first (longer history = canonical), then best_score
     (stronger evidence). Ties broken by first_frame (earlier id
-    keeps the id the operator already learned)."""
-    detect_n = sum(1 for s in (track.samples or []) if s.get("source") in ("detect", "track"))
+    keeps the id the operator already learned). Counts the observed
+    samples the live trim already cut out, too."""
+    detect_n = track.dropped_observed + sum(
+        1 for s in (track.samples or []) if s.get("source") in ("detect", "track")
+    )
     return detect_n * 100.0 + float(track.best_score or 0.0) * 10.0
 
 
@@ -55,6 +58,7 @@ def _absorb(winner, loser) -> None:
             continue
         winner.samples.append(s)
     winner.samples.sort(key=lambda s: int(s.get("f", 0)))
+    winner.dropped_observed += loser.dropped_observed
     winner.first_frame = min(winner.first_frame, loser.first_frame)
     winner.last_frame = max(winner.last_frame, loser.last_frame)
     for s in winner.samples or []:

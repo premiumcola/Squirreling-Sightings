@@ -219,3 +219,18 @@ BOOTSTRAP_MAX_ELAPSED = 2
 # blocks revival — the new detection should EXTEND that track via
 # the spawn-block path, not raise a second copy from the dead.
 REID_OCCUPIED_IOU = 0.2
+# J5 · how many of a track's most recent observed samples vote on its
+# label (Track.add_sample).
+LABEL_VOTE_WINDOW = 5
+# Bounds Track.samples for the LIVE runtime (``_live_trim.py``). A
+# subject the detector sees on every tick and that never leaves — a
+# parked car, a cat asleep on the terrace — keeps ONE live track for as
+# long as it stays, and each tick appended a ~600 B sample to it:
+# ~350 MB a day per such subject at the default 150 ms frame interval.
+# Every live reader looks at the tail only — the label vote, the
+# velocity window and the merge test at their LIVE_OBSERVED_TAIL
+# observed samples, the age-out and close() at the last detect — plus
+# the birth sample (the Simulieren panel's track age). The post-clip
+# worker never trims: tracks.json is the clip's whole history.
+LIVE_SAMPLE_CAP = 256
+LIVE_OBSERVED_TAIL = max(PRED_VELOCITY_WINDOW, MERGE_SUSTAIN, LABEL_VOTE_WINDOW)

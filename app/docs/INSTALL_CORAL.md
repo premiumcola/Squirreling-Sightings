@@ -11,7 +11,9 @@ sie auslöst.
 ## Hardware
 
 - **Coral USB Accelerator** — empfohlen, am unkompliziertesten via
-  `--device /dev/bus/usb`.
+  `-v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule='c 189:* rmw'`
+  (nicht `--device`: der Stick meldet sich nach dem Firmware-Upload unter
+  neuer Gerätenummer an).
 - **Coral M.2 / Mini-PCIe** — funktioniert mit dem gleichen pycoral-Stack,
   braucht aber `apex-driver` auf dem Host und PCI-Passthrough in den
   Container.

@@ -392,6 +392,12 @@ gebaut. Ein `build:`-Key im Compose-File ist ein Fehler.
 **Coral:** der Stick steckt am Host — `1a6e:089a` kalt, nach dem ersten
 Firmware-Upload meldet er sich als `18d1:9302` neu an. Beide IDs sind
 dasselbe Gerät; `lifecycle.classify_coral_usb()` kennt beide Zustände.
+Die neue Gerätenummer ist der Haken: `devices:` im Compose legt Knoten
+und cgroup-Regeln nur für die Geräte beim Containerstart an, der
+umgemeldete Stick bleibt unsichtbar → `cpu_fallback` (31.12.2026). Darum
+`/dev/bus/usb` als Volume plus `device_cgroup_rules: ["c 189:* rmw"]`.
+Akut hilft `docker restart` (kein Recreate) — der Stick ist dann schon
+initialisiert.
 
 Das produktive Image ist **`ghcr.io/…:coral`** (`docker/Dockerfile.coral`,
 Python 3.9 · tflite-runtime 2.5.0.post1 · echtes pycoral). Das ist kein

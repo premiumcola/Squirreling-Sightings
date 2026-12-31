@@ -57,9 +57,12 @@ services:
 +   image: ghcr.io/premiumcola/squirreling-sightings:coral
 ```
 
-Keep `devices: - /dev/bus/usb:/dev/bus/usb` — without the USB
-passthrough the TPU is invisible inside the container and `:coral` is
-just a slower `:latest`.
+Keep the USB bind (`volumes: - /dev/bus/usb:/dev/bus/usb` plus
+`device_cgroup_rules: ["c 189:* rmw"]`) — without it the TPU is invisible
+inside the container and `:coral` is just a slower `:latest`. Do not use
+`devices:` for this: the stick re-enumerates from `1a6e:089a` to
+`18d1:9302` under a new device number after its first firmware upload,
+and `devices:` only covers the nodes present at container start.
 
 Note the pin: `:coral` is a floating tag that Watchtower will keep
 updating, same as `:latest`. To freeze a known-good build instead, use

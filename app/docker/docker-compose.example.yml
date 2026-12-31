@@ -14,7 +14,8 @@ services:
       - ../config:/app/config
       - ../storage:/app/storage
       - ../models:/app/models
-    # Google Coral USB TPU device passthrough
-    devices:
+      # Coral USB: ganzen Bus binden statt `devices:` — der Stick meldet
+      # sich nach dem Firmware-Upload unter neuer Gerätenummer an
       - /dev/bus/usb:/dev/bus/usb
-    # privileged: true   # nur aktivieren wenn devices-Passthrough nicht reicht (ältere Unraid-Versionen)
+    device_cgroup_rules:
+      - "c 189:* rmw"   # 189 = USB-Geräte; erlaubt auch später erscheinende Knoten

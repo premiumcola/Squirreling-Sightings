@@ -27,10 +27,17 @@ services:
       - ./app/config:/app/config
       - ./storage:/app/storage
       - ./models:/app/models
-    # Pass every USB device through so the Coral Edge TPU is visible inside
-    # the container. Harmless when no Coral stick is plugged in.
-    devices:
+      # Coral Edge TPU: bind the whole USB bus as a volume, not `devices:`.
+      # The stick boots as 1a6e:089a and re-enumerates as 18d1:9302 under a
+      # NEW device number after the first firmware upload. `devices:` only
+      # creates nodes and cgroup rules for what exists at container start,
+      # so the re-enumerated stick stays invisible and detection falls back
+      # to CPU (2026-12-31). Harmless when no Coral stick is plugged in.
       - /dev/bus/usb:/dev/bus/usb
+    # 189 = USB device major; lets the container open any USB node,
+    # including one that appears after start.
+    device_cgroup_rules:
+      - "c 189:* rmw"
     environment:
       - TZ=Europe/Berlin
       # Force RTSP-over-TCP for every cv2.VideoCapture handle in the
@@ -81,8 +88,9 @@ services:
   #     - ./app/config:/app/config
   #     - ./storage:/app/storage
   #     - ./models:/app/models
-  #   devices:
   #     - /dev/bus/usb:/dev/bus/usb
+  #   device_cgroup_rules:
+  #     - "c 189:* rmw"
   #   environment:
   #     - TZ=Europe/Berlin
   #     - OPENCV_FFMPEG_CAPTURE_OPTIONS=rtsp_transport;tcp|timeout;5000000

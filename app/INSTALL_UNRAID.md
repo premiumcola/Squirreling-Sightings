@@ -24,7 +24,7 @@ docker run -d --name squirreling-sightings --restart unless-stopped \
   -v /mnt/user/appdata/squirreling-sightings/config:/app/config \
   -v /mnt/user/appdata/squirreling-sightings/storage:/app/storage \
   -v /mnt/user/appdata/squirreling-sightings/models:/app/models \
-  --device /dev/bus/usb \
+  -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule='c 189:* rmw' \
   squirreling-sightings
 ```
 
@@ -33,7 +33,11 @@ Web-UI: `http://<UNRAID-IP>:8099`. Beim ersten Start öffnet sich der
 
 ## Coral USB pass-through
 
-`--device /dev/bus/usb` reicht den ganzen USB-Bus durch. Unraid muss den
+`-v /dev/bus/usb:/dev/bus/usb` bindet den ganzen USB-Bus ein, die Regel
+`c 189:* rmw` erlaubt jeden USB-Geräteknoten. `--device` reicht nicht: der
+Stick startet als `1a6e:089a` und meldet sich nach dem Firmware-Upload als
+`18d1:9302` unter neuer Gerätenummer an — `--device` kennt nur die Knoten
+beim Containerstart, die TPU bleibt dann unsichtbar. Unraid muss den
 Coral-Stick im Geräte-Manager sehen — meistens nach Plug-in einer USB-Box
 neu starten. Hinweis: nach jedem Host-Reboot kann es nötig sein, den
 Stick neu anzustecken, damit `udev` die Permissions sauber setzt.

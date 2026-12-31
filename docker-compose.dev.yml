@@ -11,8 +11,8 @@
 #     docker compose -f docker-compose.yml up -d   # pure prod, no overrides
 #
 # The personal `docker-compose.override.yml` stays gitignored so each
-# host can set its own non-shared overrides (e.g. devices: !override
-# [] on Windows-Docker hosts that lack /dev/bus/usb).
+# host can set its own non-shared overrides (e.g. drop the
+# /dev/bus/usb bind on Windows-Docker hosts that lack it).
 services:
   squirreling-sightings:
     # CSS partials rebuild app.css at container boot, so CSS changes

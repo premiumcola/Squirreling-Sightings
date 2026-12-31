@@ -33,6 +33,7 @@ from ._lifecycle import LifecycleMixin
 from ._loop_stages import LoopStagesMixin
 from ._main_loop import MainLoopMixin
 from ._motion import MotionMixin
+from ._preview import PreviewMixin
 from ._recording import RecordingMixin
 from ._recording._preroll import MotionPreroll, resolve_pre_motion_seconds
 from ._recording._ring_buffer import StreamRingBufferMixin
@@ -123,6 +124,7 @@ class WeatherPrebuffer:
 class CameraRuntime(
     LifecycleMixin,
     CaptureMixin,
+    PreviewMixin,
     StreamRingBufferMixin,
     ZonesMixin,
     MotionMixin,

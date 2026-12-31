@@ -189,7 +189,7 @@ class CaptureMixin:
                     os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = capture_options()
                     # No BUFFERSIZE call here either — it is a no-op on the
                     # FFmpeg backend. The sub-stream stays current because
-                    # _preview_loop below reads it on its own thread as fast
+                    # _preview_loop (_preview.py) reads it on its own thread as fast
                     # as it arrives, which is the same drain the main stream
                     # gets from DrainedCapture.
                     pcap = cv2.VideoCapture(sub_url, cv2.CAP_FFMPEG, timeout_params())
@@ -228,52 +228,6 @@ class CaptureMixin:
             # left over from an earlier RTSP config must not keep a
             # reader thread alive.
             self._close_capture()
-
-    def _preview_loop(self):
-        """Dedicated thread: sole reader of self.preview_cap (sub-stream).
-        Stores clean frames into self._preview_frame under self.lock.
-        No other thread touches preview_cap or _preview_frame directly.
-        """
-        while self.running:
-            with self._preview_cap_lock:
-                cap = self.preview_cap
-            if cap is None:
-                time.sleep(0.5)
-                continue
-            try:
-                with self._preview_cap_lock:
-                    # Re-check under lock: cap may have been replaced during reconnect
-                    cap = self.preview_cap
-                    if cap is None or not cap.isOpened():
-                        time.sleep(0.2)
-                        continue
-                    ok, frame = cap.read()
-                if ok and frame is not None:
-                    r = float(frame[:, :, 2].mean())
-                    b = float(frame[:, :, 0].mean())
-                    if not (r > b * 2.5 and r > 150):  # skip pink/artifact frames
-                        h, w = frame.shape[:2]
-                        self._preview_resolution = f"{w}×{h}"
-                        with self.lock:
-                            self._preview_frame = frame
-                            # C41 · mirror of frame_ts on the main path.
-                            # Read by routes/coral_test_detection to gate
-                            # the sub-stream tier on freshness.
-                            self._preview_frame_ts = time.time()
-                        # Wetter-Sichtungen prebuffer hook — only spends CPU
-                        # on JPEG encoding when a WeatherService has actually
-                        # attached a buffer to this camera.
-                        if self.weather_prebuffer is not None:
-                            self.weather_prebuffer.push(frame)
-                        # Measure sub-stream FPS over a rolling 5s window
-                        self._preview_fps_frames += 1
-                        elapsed = time.time() - self._preview_fps_window_start
-                        if elapsed >= 5.0:
-                            self._preview_fps = round(self._preview_fps_frames / elapsed, 1)
-                            self._preview_fps_frames = 0
-                            self._preview_fps_window_start = time.time()
-            except Exception:
-                time.sleep(0.2)
 
     def _close_capture(self) -> None:
         """Retire the current main-stream handle, if any — and the ring

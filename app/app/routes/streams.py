@@ -34,13 +34,45 @@ _MJPEG_KEEPALIVE_S = 1.0
 
 
 def _mjpeg_part(data: bytes) -> bytes:
-    """One stream.mjpg body part, closed by the next boundary at once.
+    """One MJPEG body part, closed by the next boundary at once.
 
     A browser shows a part when the boundary after it arrives. Writing
     that boundary straight away shows each frame on arrival instead of
     one frame late, which matters once unchanged frames are skipped."""
     head = b'Content-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n' % len(data)
     return head + data + b'\r\n--frame\r\n'
+
+
+class _JpegSplitter:
+    """Cuts ffmpeg's ``-f mjpeg`` byte stream into single JPEG frames.
+
+    Bytes before a start marker are dropped. The end-marker search
+    resumes where the previous read stopped, so a frame that arrives over
+    many pipe reads is scanned and buffered once, not once per read."""
+
+    def __init__(self) -> None:
+        self._buf = bytearray()
+        self._scan = 0  # end-marker search resumes here; 0 = no frame start yet
+
+    def feed(self, chunk: bytes) -> list:
+        self._buf += chunk
+        frames = []
+        while True:
+            if not self._scan:
+                start = self._buf.find(b'\xff\xd8')
+                if start < 0:
+                    # A trailing 0xff may be the first half of the next start marker.
+                    del self._buf[:-1]
+                    return frames
+                del self._buf[:start]
+                self._scan = 2
+            end = self._buf.find(b'\xff\xd9', self._scan)
+            if end < 0:
+                self._scan = max(2, len(self._buf) - 1)
+                return frames
+            frames.append(bytes(self._buf[: end + 2]))
+            del self._buf[: end + 2]
+            self._scan = 0
 
 
 _SAFE_HLS_SEGMENT_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
@@ -165,26 +197,16 @@ def api_camera_stream_hd(cam_id):
                     stderr=subprocess.DEVNULL,
                     bufsize=1024 * 1024,
                 )
-                buf = b''
+                splitter = _JpegSplitter()
+                yield b'--frame\r\n'
                 while True:
-                    chunk = proc.stdout.read(8192)
+                    # read1 returns what the pipe has; read(n) would hold a
+                    # frame's tail back until n bytes of the NEXT frame came.
+                    chunk = proc.stdout.read1(65536)
                     if not chunk:
                         break
-                    buf += chunk
-                    while True:
-                        start = buf.find(b'\xff\xd8')
-                        if start < 0:
-                            buf = b''
-                            break
-                        end = buf.find(b'\xff\xd9', start + 2)
-                        if end < 0:
-                            # Keep the partial JPEG; wait for more bytes
-                            if start > 0:
-                                buf = buf[start:]
-                            break
-                        jpeg = buf[start : end + 2]
-                        buf = buf[end + 2 :]
-                        yield (b'--frame\r\n' b'Content-Type: image/jpeg\r\n\r\n' + jpeg + b'\r\n')
+                    for jpeg in splitter.feed(chunk):
+                        yield _mjpeg_part(jpeg)
             except GeneratorExit:
                 pass
             except Exception as e:

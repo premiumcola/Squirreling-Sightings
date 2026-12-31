@@ -27,19 +27,27 @@ import pytest
 from app.camera_runtime._loop_stages import LoopStagesMixin
 from app.camera_runtime._recording_step import RecordingStepMixin
 from app.settings._consts import BIRD_SPECIES_VIDEO_CAP_DEFAULT
-from app.species_video_count import confirmed_video_count, record_confirmed_video
+from app.species_video_count import (
+    confirmed_video_count,
+    last_video_time,
+    record_confirmed_video,
+    stamp_video,
+)
 from app.storage import EventStore
 
 CAM_ID = "cam_nutbar"
+NOW = datetime(2026, 9, 9, 12, 0, 0)  # a Wednesday
 
 
 class _Runtime(RecordingStepMixin, LoopStagesMixin):
-    """Only what the two methods under test reach for."""
+    """Only what the two methods under test reach for. The one-per-span
+    allowance defaults OFF here so the cap tests pin the cap alone; the
+    span has its own tests at the bottom."""
 
-    def __init__(self, storage_root, *, cap=None):
+    def __init__(self, storage_root, *, cap=None, every_days=0):
         self.camera_id = CAM_ID
         self.cfg = {"name": "Nut Bar"}
-        storage = {"root": str(storage_root)}
+        storage = {"root": str(storage_root), "bird_species_keep_every_days": every_days}
         if cap is not None:
             storage["bird_species_video_cap"] = cap
         self.global_cfg = {
@@ -85,14 +93,14 @@ def test_a_species_under_the_cap_is_not_capped(tmp_storage_root):
     rt = _Runtime(tmp_storage_root)
     for _ in range(BIRD_SPECIES_VIDEO_CAP_DEFAULT - 1):
         record_confirmed_video(tmp_storage_root, "Elster")
-    assert rt._species_over_cap(_rec_meta()) is None
+    assert rt._species_over_cap(_rec_meta(), NOW) is None
 
 
 def test_a_species_at_the_cap_is_capped(tmp_storage_root):
     rt = _Runtime(tmp_storage_root)
     for _ in range(BIRD_SPECIES_VIDEO_CAP_DEFAULT):
         record_confirmed_video(tmp_storage_root, "Elster")
-    assert rt._species_over_cap(_rec_meta()) == "Elster"
+    assert rt._species_over_cap(_rec_meta(), NOW) == "Elster"
 
 
 def test_a_non_bird_event_is_never_capped(tmp_storage_root):
@@ -100,36 +108,36 @@ def test_a_non_bird_event_is_never_capped(tmp_storage_root):
     for _ in range(100):
         record_confirmed_video(tmp_storage_root, "Elster")
     meta = _rec_meta(species=None, labels=["cat"])
-    assert rt._species_over_cap(meta) is None
+    assert rt._species_over_cap(meta, NOW) is None
 
 
 def test_a_bird_with_no_species_guess_is_never_capped(tmp_storage_root):
     """Nothing to compare against the cap — record it, exactly like
     today, so the species can eventually be identified at all."""
     rt = _Runtime(tmp_storage_root)
-    assert rt._species_over_cap(_rec_meta(species=None)) is None
+    assert rt._species_over_cap(_rec_meta(species=None), NOW) is None
 
 
 def test_the_cap_is_configurable(tmp_storage_root):
     rt = _Runtime(tmp_storage_root, cap=2)
     record_confirmed_video(tmp_storage_root, "Elster")
-    assert rt._species_over_cap(_rec_meta()) is None
+    assert rt._species_over_cap(_rec_meta(), NOW) is None
     record_confirmed_video(tmp_storage_root, "Elster")
-    assert rt._species_over_cap(_rec_meta()) == "Elster"
+    assert rt._species_over_cap(_rec_meta(), NOW) == "Elster"
 
 
 def test_a_cap_of_zero_turns_the_whole_feature_off(tmp_storage_root):
     rt = _Runtime(tmp_storage_root, cap=0)
     for _ in range(500):
         record_confirmed_video(tmp_storage_root, "Elster")
-    assert rt._species_over_cap(_rec_meta()) is None
+    assert rt._species_over_cap(_rec_meta(), NOW) is None
 
 
 def test_a_different_species_is_unaffected_by_another_ones_cap(tmp_storage_root):
     rt = _Runtime(tmp_storage_root)
     for _ in range(BIRD_SPECIES_VIDEO_CAP_DEFAULT):
         record_confirmed_video(tmp_storage_root, "Elster")
-    assert rt._species_over_cap(_rec_meta(species="Kohlmeise")) is None
+    assert rt._species_over_cap(_rec_meta(species="Kohlmeise"), NOW) is None
 
 
 # ── _persist_capped_sighting ─────────────────────────────────────────────
@@ -242,3 +250,66 @@ def test_start_clip_does_not_touch_the_species_gate_for_a_healthy_count(tmp_stor
     # fallback ran instead (ffmpeg unavailable in this rig).
     assert rt.store.get_event(CAM_ID, meta["event_id"]) is None
     assert confirmed_video_count(tmp_storage_root, "Elster") == 0
+
+
+# ── one clip per span past the cap ──────────────────────────────────────
+# „eins pro woche bleibt … vögel aus allen jahreszeiten" — a capped
+# species still gets ONE clip per span of `bird_species_keep_every_days`.
+
+
+def _capped(storage_root):
+    for _ in range(BIRD_SPECIES_VIDEO_CAP_DEFAULT):
+        record_confirmed_video(storage_root, "Elster")
+
+
+def test_a_capped_species_without_any_clip_this_week_records_one(tmp_storage_root):
+    _capped(tmp_storage_root)
+    rt = _Runtime(tmp_storage_root, every_days=7)
+    assert rt._species_over_cap(_rec_meta(), NOW) is None
+
+
+def test_a_capped_species_with_a_clip_this_week_stays_capped(tmp_storage_root):
+    _capped(tmp_storage_root)
+    stamp_video(tmp_storage_root, "Elster", "2026-09-07T06:00:00")  # Monday, same span
+    rt = _Runtime(tmp_storage_root, every_days=7)
+    assert rt._species_over_cap(_rec_meta(), NOW) == "Elster"
+
+
+def test_last_weeks_clip_does_not_use_up_this_weeks_allowance(tmp_storage_root):
+    _capped(tmp_storage_root)
+    stamp_video(tmp_storage_root, "Elster", "2026-09-06T18:00:00")  # Sunday before
+    rt = _Runtime(tmp_storage_root, every_days=7)
+    assert rt._species_over_cap(_rec_meta(), NOW) is None
+
+
+def test_the_span_has_no_effect_under_the_cap_or_when_off(tmp_storage_root):
+    _capped(tmp_storage_root)
+    assert _Runtime(tmp_storage_root, every_days=0)._species_over_cap(_rec_meta(), NOW) == "Elster"
+
+
+def test_the_span_falls_back_to_its_default_when_unset(tmp_storage_root):
+    """An install whose settings.json predates the key still gets the
+    weekly clip — the default is 7, not off."""
+    _capped(tmp_storage_root)
+    rt = _Runtime(tmp_storage_root)
+    del rt.global_cfg["storage"]["bird_species_keep_every_days"]
+    assert rt._species_over_cap(_rec_meta(), NOW) is None
+
+
+def test_a_started_clip_stamps_the_species_so_the_next_one_is_capped(tmp_storage_root):
+    _capped(tmp_storage_root)
+    first = _StartClipRuntime(tmp_storage_root, _rec_meta(), every_days=7)
+    assert first._start_clip(NOW, ["bird"], [], _frame(), None, cooldown=10) is False
+    assert last_video_time(tmp_storage_root, "Elster") == "2026-09-09T12:00:00"
+
+    later = _StartClipRuntime(
+        tmp_storage_root, _rec_meta(event_id="20260910-120000-000002"), every_days=7
+    )
+    assert later._start_clip(datetime(2026, 9, 10, 12), ["bird"], [], _frame(), None, 10) is True
+
+
+def test_a_non_bird_clip_stamps_nothing(tmp_storage_root):
+    meta = _rec_meta(labels=["cat"], top_label="cat")
+    rt = _StartClipRuntime(tmp_storage_root, meta)
+    rt._start_clip(NOW, ["cat"], [], _frame(), None, cooldown=10)
+    assert last_video_time(tmp_storage_root, "Elster") == ""

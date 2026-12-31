@@ -47,6 +47,8 @@ from app.retention_catalog import (  # noqa: E402
 )
 from app.settings._consts import (  # noqa: E402
     BIRD_SPECIES_ASK_UNTIL_DEFAULT,
+    BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+    BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
     BIRD_SPECIES_VIDEO_CAP_DEFAULT,
     STORAGE_RETENTION_DEFAULTS,
     TRASH_DEFAULTS,
@@ -87,7 +89,8 @@ def test_the_panel_carries_every_category_that_deletes_something():
     `runtime_key` (see the acknowledge-on-save section below).
     `bird_species_ask_until_count` joined the same "arten" group for the
     same reason — it governs a live Telegram-question decision, not a
-    sweep."""
+    sweep. The two `bird_species_keep_*` rows shield the newest clips and
+    one clip per span from the sweep; they are counts, not windows."""
     assert {row.key for row in RETENTION_ROWS} == {
         "motion_clips",
         "camera_timelapses",
@@ -98,6 +101,8 @@ def test_the_panel_carries_every_category_that_deletes_something():
         "weather_manual_events",
         "bird_species_video_cap",
         "bird_species_ask_until_count",
+        "bird_species_keep_clips",
+        "bird_species_keep_every_days",
         "trash_grace",
     }
 
@@ -140,38 +145,41 @@ def test_defaults_are_imported_not_restated():
     )
     assert by_key["bird_species_video_cap"].default == BIRD_SPECIES_VIDEO_CAP_DEFAULT
     assert by_key["bird_species_ask_until_count"].default == BIRD_SPECIES_ASK_UNTIL_DEFAULT
+    assert by_key["bird_species_keep_clips"].default == BIRD_SPECIES_KEEP_CLIPS_DEFAULT
+    assert by_key["bird_species_keep_every_days"].default == BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT
     for row in rows_for_section("weather"):
         assert row.default == WEATHER_RETENTION_DEFAULTS[row.field]
 
 
 def test_only_the_species_rows_count_something_other_than_days():
-    """Every retention window is measured in days; the two "arten" rows
-    measure video clips instead. `panel_groups()` must carry that unit
-    through so the template does not print "25 Tage" for a video cap."""
-    by_key = {row.key: row for row in RETENTION_ROWS}
-    assert [row.key for row in RETENTION_ROWS if row.unit != "Tage"] == [
-        "bird_species_video_cap",
-        "bird_species_ask_until_count",
-    ]
-    assert by_key["bird_species_video_cap"].unit == "Videos"
-    assert by_key["bird_species_ask_until_count"].unit == "Videos"
-    for field in ("bird_species_video_cap", "bird_species_ask_until_count"):
+    """Every retention window is measured in days; three "arten" rows
+    count clips instead. `panel_groups()` must carry that unit through so
+    the template does not print "25 Tage" for a video cap. The weekly
+    span row really is in days and keeps the default unit."""
+    units = {row.key: row.unit for row in RETENTION_ROWS if row.unit != "Tage"}
+    assert units == {
+        "bird_species_video_cap": "Videos",
+        "bird_species_ask_until_count": "Videos",
+        "bird_species_keep_clips": "Clips",
+    }
+    for field, unit in units.items():
         row_view = next(r for g in panel_groups() for r in g["rows"] if r["field"] == field)
-        assert row_view["unit"] == "Videos"
+        assert row_view["unit"] == unit
 
 
 def test_each_row_is_bounded_and_its_default_is_inside_its_bounds():
     """The sweep floor (`MIN_RETENTION_DAYS`) only means something for a
     row measured in days — `off_at_zero` is how a days-row opts out of
-    it (see `camera_timelapses`). A row measured in something else (the
-    two "arten" video-count rows) is not a deletion window at all, so
-    zero is a legitimate lower bound without needing that flag."""
+    it (see `camera_timelapses`). A row with no sweep behind it (empty
+    `runtime_key` — the "arten" rows) is not a deletion window at all, so
+    zero is a legitimate lower bound without needing that flag; for
+    `bird_species_keep_every_days` zero just switches the span off."""
     for row in RETENTION_ROWS:
         assert row.minimum <= row.default <= row.maximum, row.key
         assert (
             row.minimum >= storage_retention.MIN_RETENTION_DAYS
             or row.off_at_zero
-            or row.unit != "Tage"
+            or not row.runtime_key
         ), row.key
 
 
@@ -223,14 +231,25 @@ def test_a_saved_row_can_actually_be_lowered_afterwards(row, runtime):
     ), f"{row.key} stayed pinned at the wider window after an explicit save"
 
 
-def test_a_row_with_no_sweep_behind_it_is_never_acknowledged(runtime):
-    """`bird_species_video_cap` changes what gets recorded NEXT, not what
-    an unattended sweep may delete — there is no stale wide window to
-    guard against, so saving it must not write anything into the
-    runtime store at all."""
+_UNSWEPT_ROWS = tuple(row for row in RETENTION_ROWS if not row.runtime_key)
+
+
+def test_exactly_the_species_rows_have_no_sweep_behind_them():
+    assert {row.key for row in _UNSWEPT_ROWS} == {
+        "bird_species_video_cap",
+        "bird_species_ask_until_count",
+        "bird_species_keep_clips",
+        "bird_species_keep_every_days",
+    }
+
+
+@pytest.mark.parametrize("row", _UNSWEPT_ROWS, ids=lambda r: r.key)
+def test_a_row_with_no_sweep_behind_it_is_never_acknowledged(row, runtime):
+    """`bird_species_video_cap` changes what gets recorded NEXT, the keep
+    rows change what the sweep must SPARE — none is a window an unattended
+    sweep may delete by, so there is no stale wide window to guard
+    against, and saving must not write anything into the runtime store."""
     store, _ = runtime
-    row = next(r for r in RETENTION_ROWS if r.key == "bird_species_video_cap")
-    assert row.runtime_key == ""
     acknowledged = acknowledge_payload(row.section, {row.field: 40})
     assert row.key not in acknowledged
     assert store == {}

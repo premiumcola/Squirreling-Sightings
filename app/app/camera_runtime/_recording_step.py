@@ -5,8 +5,8 @@ import threading
 import time
 from pathlib import Path
 
-from ..settings._consts import BIRD_SPECIES_VIDEO_CAP_DEFAULT
-from ..species_video_count import confirmed_video_count
+from ..settings._consts import BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT, BIRD_SPECIES_VIDEO_CAP_DEFAULT
+from ..species_video_count import confirmed_video_count, last_video_time, period_index, stamp_video
 from ._clip_tally import ClipTally, rank_headline_species
 from ._recording._rolls import record_post_roll, resolve_post_motion_seconds
 from ._consts import _FFMPEG_AVAILABLE, MIN_LIVE_SEGMENT_S, log
@@ -116,7 +116,7 @@ class RecordingStepMixin:
         if species:
             meta["bird_species"] = species
 
-    def _species_over_cap(self, rec_meta: dict) -> str | None:
+    def _species_over_cap(self, rec_meta: dict, now_dt) -> str | None:
         """The confirmed species this event is about, when it has already
         collected enough VIDEO samples that another one is not worth an
         ffmpeg launch — else None.
@@ -125,7 +125,8 @@ class RecordingStepMixin:
         operator-confirmed lifetime count (a Telegram "Ja"), never the
         raw detection count — an unconfirmed misfire must not be able to
         cap a species on its own. A rare species that never crosses the
-        cap simply never triggers this; that is the whole design.
+        cap simply never triggers this; that is the whole design. One
+        clip per span still gets past the cap (`_species_span_due`).
         """
         if "bird" not in (rec_meta.get("labels") or []):
             return None
@@ -141,9 +142,24 @@ class RecordingStepMixin:
         if cap <= 0:  # operator turned the cap fully off
             return None
         storage_root = self.global_cfg["storage"]["root"]
-        if confirmed_video_count(storage_root, species) >= cap:
-            return species
-        return None
+        if confirmed_video_count(storage_root, species) < cap:
+            return None
+        if self._species_span_due(storage_root, species, now_dt):
+            return None
+        return species
+
+    def _species_span_due(self, storage_root, species: str, now_dt) -> bool:
+        """True when the current span of `bird_species_keep_every_days`
+        has no clip of this species yet. That one clip records despite
+        the cap, and retention keeps one per span too — „eins pro woche
+        … vögel aus allen jahreszeiten". 0 turns the span off."""
+        every_raw = (self.global_cfg.get("storage") or {}).get("bird_species_keep_every_days")
+        every = int(every_raw) if every_raw is not None else BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT
+        if every <= 0:
+            return False
+        last = last_video_time(storage_root, species)
+        now_span = period_index(now_dt.isoformat(timespec="seconds"), every)
+        return not last or period_index(last, every) != now_span
 
     def _persist_capped_sighting(
         self, now_dt, event_id: str, species: str, rec_meta: dict, drawn, effective_bbox
@@ -233,7 +249,7 @@ class RecordingStepMixin:
                 # next grab happens immediately. Signalled rather than
                 # performed, because this is a method now.
                 return True
-            capped_species = self._species_over_cap(rec_meta)
+            capped_species = self._species_over_cap(rec_meta, now_dt)
             if capped_species:
                 self._persist_capped_sighting(
                     now_dt, rec_meta["event_id"], capped_species, rec_meta, drawn, effective_bbox
@@ -254,6 +270,7 @@ class RecordingStepMixin:
             # window, not on the clip boundary), so reading its state at
             # close would mix in subjects from before this event began.
             self._clip_tally = ClipTally()
+            self._stamp_species_clip(rec_meta, now_dt)
             started = False
             if _FFMPEG_AVAILABLE:
                 started = self._start_ffmpeg_recording(now_dt, rec_meta)
@@ -272,6 +289,14 @@ class RecordingStepMixin:
             else:
                 self._start_opencv_fallback_recording(now_dt, rec_meta, labels)
         return False
+
+    def _stamp_species_clip(self, rec_meta: dict, now_dt) -> None:
+        """Note when this species last got a clip, for `_species_span_due`."""
+        species = (rec_meta.get("bird_species") or "").strip()
+        if species and "bird" in (rec_meta.get("labels") or []):
+            stamp_video(
+                self.global_cfg["storage"]["root"], species, now_dt.isoformat(timespec="seconds")
+            )
 
     def _start_opencv_fallback_recording(self, now_dt, rec_meta: dict, labels: list) -> None:
         """The legacy path: no ffmpeg, so the clip comes from the frame

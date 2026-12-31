@@ -70,9 +70,9 @@ def is_judged_event(payload: object) -> bool:
     return any(payload.get(field) for field in JUDGEMENT_FIELDS)
 
 
-def keep_judged_events_enabled(default: bool = True) -> bool:
-    """Resolve ``storage.keep_judged_events``: settings.json first,
-    then config.yaml, else ``default`` (True).
+def _storage_setting(key: str, default):
+    """Resolve ``storage.<key>``: settings.json first, then config.yaml,
+    else ``default``.
 
     Read-only — nothing is written back, so the additive-merge rule for
     settings.json holds. The import is local because `app_state` is a
@@ -84,9 +84,35 @@ def keep_judged_events_enabled(default: bool = True) -> bool:
         if not isinstance(source, dict):
             continue
         section = source.get("storage")
-        if isinstance(section, dict) and "keep_judged_events" in section:
-            return bool(section["keep_judged_events"])
+        if isinstance(section, dict) and key in section:
+            return section[key]
     return default
+
+
+def keep_judged_events_enabled(default: bool = True) -> bool:
+    """``storage.keep_judged_events``, defaulting to True."""
+    return bool(_storage_setting("keep_judged_events", default))
+
+
+def species_keep_settings() -> tuple[int, int]:
+    """``(bird_species_keep_clips, bird_species_keep_every_days)`` for
+    the per-species keep in :func:`cleanup_old`; an unreadable value
+    falls back to its shipped default, never to "keep nothing"."""
+    from .settings._consts import (
+        BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+        BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
+    )
+
+    values = []
+    for key, default in (
+        ("bird_species_keep_clips", BIRD_SPECIES_KEEP_CLIPS_DEFAULT),
+        ("bird_species_keep_every_days", BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT),
+    ):
+        try:
+            values.append(int(_storage_setting(key, default)))
+        except (TypeError, ValueError):
+            values.append(default)
+    return values[0], values[1]
 
 
 def judged_event_ids(events_dir: Path) -> set:
@@ -339,25 +365,29 @@ def cleanup_old(store, retention_days: int, keep_judged: bool | None = None) -> 
     # abgeleitet wird (species_board.py), nimmt eine Frist einer Art ihr
     # Abzeichen, sobald deren letzte Aufnahme abläuft — die Erkennung
     # verschwindet dann, ohne dass jemand etwas falsch gemacht hätte.
-    # Also sind die je Art zehn neuesten Clips unantastbar, genau wie die
-    # von Hand beurteilten: „mindestens die letzten 10 erkennungen der
-    # spezies als video erhalten".
+    # Also sind je Art die neuesten Clips (Video vor Standbild, Anzahl
+    # einstellbar) plus einer je Woche unantastbar, genau wie die von Hand
+    # beurteilten: „mindestens die letzten 10 erkennungen der spezies als
+    # video erhalten" und „eins pro woche … vögel aus allen jahreszeiten".
     # Lokaler Import aus demselben Grund wie bei `trash` in `_retire`:
     # dieses Modul wird aus `storage` heraus geladen, und eine Kante nach
     # oben zur Boot-Zeit ist genau die Sorte Kreis, die dieses Projekt
     # schon zweimal gekostet hat.
     from .species_board import proof_event_ids
 
-    proof = proof_event_ids(store.events_dir)
+    keep, every_days = species_keep_settings()
+    proof = proof_event_ids(store.events_dir, keep, every_days)
     cutoff = datetime.now() - timedelta(days=retention_days)
     log.info(
         "[storage] autoclean: retention=%dd cutoff=%s | eligible: motion snapshots + "
         "event JSON (motion_detection/) | protected: timelapse videos AND their "
-        "tl_*.json records, judged events, %d Art-Belege | expired files go to "
-        "storage/.trash (restorable), they are not unlinked",
+        "tl_*.json records, judged events, %d Art-Belege (%d je Art, 1 je %d Tage) | "
+        "expired files go to storage/.trash (restorable), they are not unlinked",
         retention_days,
         cutoff.strftime("%Y-%m-%d"),
         len(proof),
+        keep,
+        every_days,
     )
     buckets, preserved_ids, preserved_files, tl_records = _collect_expired(
         store.events_dir, cutoff, judged | proof

@@ -39,6 +39,14 @@ app/storage/bird_dossiers.json
 storage/first_since_records.json
 app/storage/first_since_records.json
 
+# Species ledger + per-species video counters - per-install runtime state
+storage/sightings.jsonl
+app/storage/sightings.jsonl
+storage/species_video_counts.json
+app/storage/species_video_counts.json
+storage/species_last_video.json
+app/storage/species_last_video.json
+
 # Logs - may contain RTSP URLs with credentials, IPs, timestamps
 storage/logs/
 app/storage/logs/

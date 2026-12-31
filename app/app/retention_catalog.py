@@ -43,6 +43,8 @@ from dataclasses import dataclass
 
 from .settings._consts import (
     BIRD_SPECIES_ASK_UNTIL_DEFAULT,
+    BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+    BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
     BIRD_SPECIES_VIDEO_CAP_DEFAULT,
     CAMERA_TIMELAPSE_RETENTION_DAYS_DEFAULT,
     TRASH_DEFAULTS,
@@ -249,7 +251,9 @@ RETENTION_GROUPS: tuple[RetentionGroup, ...] = (
         note="Zählt Videos, die als eine Art bestätigt wurden ("
         "✅ in Telegram). Ab dieser Zahl bekommt die Art weiterhin einen "
         "leichten Sichtungs-Eintrag (Zeitpunkt, Bild, Art), aber kein "
-        "eigenes Video mehr — seltene Arten werden davon nie erreicht.",
+        "eigenes Video mehr — seltene Arten werden davon nie erreicht. "
+        "Die neuesten Clips je Art und einer je Zeitraum bleiben auch nach "
+        "Ablauf der Aufbewahrung, damit jede Jahreszeit drin ist.",
         rows=(
             RetentionRow(
                 key="bird_species_video_cap",
@@ -281,6 +285,35 @@ RETENTION_GROUPS: tuple[RetentionGroup, ...] = (
                 # decision, not a deletion window, so no widening guard.
                 runtime_key="",
                 unit="Videos",
+            ),
+            RetentionRow(
+                key="bird_species_keep_clips",
+                section="storage",
+                field="bird_species_keep_clips",
+                label="Clips je Art behalten",
+                hint="So viele neueste Clips einer Art bleiben, auch wenn die Aufbewahrung abgelaufen ist — Videos vor Standbildern",
+                group="arten",
+                default=BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+                minimum=1,
+                maximum=200,
+                # A count that SHIELDS files from the sweep, never a window
+                # the sweep deletes by; storage_retention reads it directly.
+                runtime_key="",
+                unit="Clips",
+            ),
+            RetentionRow(
+                key="bird_species_keep_every_days",
+                section="storage",
+                field="bird_species_keep_every_days",
+                label="Plus einer je",
+                hint="Je Zeitraum bleibt ein Clip pro Art und wird auch über der Obergrenze aufgenommen — 0 = aus",
+                group="arten",
+                default=BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
+                minimum=0,
+                maximum=365,
+                # Same as the row above: a shield, not a deletion window.
+                # 0 switches the span off; it is not "nie löschen".
+                runtime_key="",
             ),
         ),
     ),

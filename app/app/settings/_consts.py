@@ -336,10 +336,19 @@ BIRD_SPECIES_VIDEO_CAP_DEFAULT = 25
 # off entirely (see the `n <= 0` check next to it — a `cap <= 0` style
 # None-check, not an `or` fallback).
 BIRD_SPECIES_ASK_UNTIL_DEFAULT = 5
+
+# Retention keeps the newest N clips per bird species, videos first
+# (species_board.proof_event_ids), plus one per span of EVERY_DAYS days;
+# the recording gate lets one clip per span past the cap. 0 = no spans.
+# Roman: „eins pro woche bleibt … vögel aus allen jahreszeiten".
+BIRD_SPECIES_KEEP_CLIPS_DEFAULT = 10
+BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT = 7
 STORAGE_DEFAULTS: dict = {
     "corpus_quota_per_label_day": CORPUS_QUOTA_PER_LABEL_DAY_DEFAULT,
     "bird_species_video_cap": BIRD_SPECIES_VIDEO_CAP_DEFAULT,
     "bird_species_ask_until_count": BIRD_SPECIES_ASK_UNTIL_DEFAULT,
+    "bird_species_keep_clips": BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+    "bird_species_keep_every_days": BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
 }
 
 # Kamera-Timelapses. 0 is not "delete immediately" here — it is the
@@ -370,6 +379,8 @@ STORAGE_RETENTION_DEFAULTS: dict = {
     # existed gets the shipped default rather than an absent key
     # silently reading as "0 = off".
     "bird_species_ask_until_count": BIRD_SPECIES_ASK_UNTIL_DEFAULT,
+    "bird_species_keep_clips": BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+    "bird_species_keep_every_days": BIRD_SPECIES_KEEP_EVERY_DAYS_DEFAULT,
 }
 
 #: Soft-delete grace period. `trash._DEFAULT_GRACE_DAYS` imports this so

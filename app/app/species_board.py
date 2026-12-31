@@ -41,7 +41,9 @@ import json
 import logging
 from pathlib import Path
 
+from .settings._consts import BIRD_SPECIES_KEEP_CLIPS_DEFAULT
 from .species_unlock import _day, apply_species_tally, sightings_per_day
+from .species_video_count import period_index
 
 log = logging.getLogger("app.sichtungen")
 
@@ -92,6 +94,9 @@ def species_rows(events_dir) -> dict[str, list[dict]]:
                     "event_id": str(event.get("event_id") or jf.stem),
                     "camera_id": str(event.get("camera_id") or cam_dir.name),
                     "time": str(event.get("time") or ""),
+                    # Ein echter Clip, kein Standbild: eine Sichtung über
+                    # der Video-Obergrenze trägt nur ein Foto.
+                    "video": bool(event.get("video_relpath") or event.get("video_url")),
                 }
             )
     # ISO-Zeitstempel sind als Zeichenketten in derselben Reihenfolge wie
@@ -173,6 +178,7 @@ def board_rows(events_dir, storage_root) -> dict[str, list[dict]]:
                 "event_id": event_id,
                 "camera_id": str(row.get("cam_id") or ""),
                 "time": str(row.get("time") or ""),
+                "video": False,
             }
         )
     for lst in rows.values():
@@ -202,33 +208,59 @@ def resync_species_board(store, storage_root) -> dict:
     return apply_species_tally(storage_root, _tally(board_rows(events_dir, storage_root)))
 
 
-#: Wie viele Aufnahmen je Art als Beleg erhalten bleiben.
+#: Die Untergrenze, die die Aufbewahrung je Art nie unterschreitet,
+#: steht in `settings/_consts.py` (`bird_species_keep_clips`,
+#: `bird_species_keep_every_days`) und ist im Wartungspanel einstellbar.
 #:
 #: „Sorge dafür auch in den lösch timern dass mindestens die letzten 10
 #: erkennungen der spezies als video erhalten bleiben […] kein spezies
-#: unlock ohne beweisvideo!"
+#: unlock ohne beweisvideo!" — und später: „wenn eine amsel 100 mal
+#: kommt dann will ich keine videos mehr nur noch einfach die infos …
+#: eins pro woche bleibt … vögel aus allen jahreszeiten".
 #:
 #: Das Abzeichen hängt nicht mehr an diesen Clips (das Sichtungsbuch
-#: trägt es, siehe :func:`board_rows`) — aber der Steckbrief zeigt sie.
-#: Zehn statt einer, damit ein einzelner Fehlgriff — ein falsch
-#: bestimmter Clip, eine versehentliche Löschung — nicht gleich jedes
-#: Video der Art kostet.
-PROOF_CLIPS_PER_SPECIES = 10
+#: trägt es, siehe :func:`board_rows`, und zählt auch, was gelöscht ist)
+#: — aber der Steckbrief zeigt sie.
 
 
-def proof_event_ids(events_dir, keep: int = PROOF_CLIPS_PER_SPECIES) -> set[str]:
+def _one_per_period(ranked: list[dict], every_days: int) -> set[str]:
+    """Je Zeitraum von `every_days` Tagen die erste Aufnahme aus `ranked`.
+
+    `ranked` steht schon in der Wunschreihenfolge (Video vor Standbild,
+    dann neueste zuerst), also ist die erste je Zeitraum die beste.
+    """
+    picked: dict[int, str] = {}
+    for row in ranked:
+        period = period_index(row["time"], every_days)
+        if period is not None and row["event_id"] and period not in picked:
+            picked[period] = row["event_id"]
+    return set(picked.values())
+
+
+def proof_event_ids(
+    events_dir,
+    keep: int = BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
+    every_days: int = 0,
+) -> set[str]:
     """Die Ereignis-IDs, die als Beleg ihrer Art nicht wegdürfen.
 
-    Je Art die `keep` neuesten. Neueste, nicht älteste: der Steckbrief
-    soll zeigen, wie das Tier HEUTE aussieht, und eine Art mit weniger
-    als `keep` Aufnahmen behält damit schlicht alle.
+    Je Art die `keep` neuesten Aufnahmen MIT Video — erst wenn es davon
+    zu wenige gibt, füllen die neuesten Standbilder auf. Neueste, nicht
+    älteste: der Steckbrief soll zeigen, wie das Tier HEUTE aussieht.
+    Ist `every_days` > 0, bleibt dazu je Zeitraum von `every_days` Tagen
+    eine Aufnahme — so liegen nach einem Jahr Vögel aus allen
+    Jahreszeiten im Archiv, statt nur der letzten zehn Wochen.
     """
     n = max(1, int(keep or 1))
+    span = max(0, int(every_days or 0))
     out: set[str] = set()
     for lst in species_rows(events_dir).values():
-        for row in lst[:n]:
-            if row["event_id"]:
-                out.add(row["event_id"])
+        # Stabil sortiert: innerhalb „Video" und „kein Video" bleibt
+        # die Reihenfolge neueste-zuerst aus species_rows erhalten.
+        ranked = sorted(lst, key=lambda r: not r["video"])
+        out.update(r["event_id"] for r in ranked[:n] if r["event_id"])
+        if span:
+            out |= _one_per_period(ranked, span)
     return out
 
 

@@ -360,6 +360,40 @@ def test_die_neuesten_bleiben_nicht_die_aeltesten(tmp_path):
     assert proof_event_ids(tmp_path / "motion_detection", keep=1) == {"e2"}
 
 
+def test_videos_gehen_vor_standbildern(tmp_path):
+    """Ein Standbild belegt die Art schlechter als ein Clip — darum füllen
+    Standbilder erst auf, wenn es zu wenige Videos gibt."""
+    video = {"video_relpath": "cam_a/alt_video.mp4"}
+    _event(tmp_path, "cam_a", "alt_video", bird_species="Amsel", time="2026-09-06T08:00", **video)
+    _event(tmp_path, "cam_a", "neu_bild", bird_species="Amsel", time="2026-09-08T08:00")
+
+    root = tmp_path / "motion_detection"
+    assert proof_event_ids(root, keep=1) == {"alt_video"}
+    assert proof_event_ids(root, keep=2) == {"alt_video", "neu_bild"}
+
+
+def test_je_woche_bleibt_eine_aufnahme(tmp_path):
+    """„eins pro woche bleibt … vögel aus allen jahreszeiten" — über die
+    neuesten hinaus bleibt je Woche (Mo–So) die beste Aufnahme stehen."""
+    # Drei Wochen, je zwei Amseln; nur in der mittleren Woche ein Video.
+    for name, day, video in (
+        ("w1_a", "01", False),
+        ("w1_b", "02", False),
+        ("w2_a", "08", True),
+        ("w2_b", "09", False),
+        ("w3_a", "15", False),
+        ("w3_b", "16", False),
+    ):
+        extra = {"video_relpath": f"cam_a/{name}.mp4"} if video else {}
+        _event(tmp_path, "cam_a", name, bird_species="Amsel", time=f"2026-09-{day}T08:00", **extra)
+
+    root = tmp_path / "motion_detection"
+    assert proof_event_ids(root, keep=1) == {"w2_a"}
+    # In Woche 2 bleibt das Video, nicht die neuere Aufnahme ohne.
+    assert proof_event_ids(root, keep=1, every_days=7) == {"w1_b", "w2_a", "w3_b"}
+    assert proof_event_ids(root, keep=1, every_days=0) == {"w2_a"}
+
+
 def test_eine_loeschung_die_eine_art_restlos_traefe_wird_gemeldet(tmp_path):
     _clips(tmp_path, "Elster", 12)
     _clips(tmp_path, "Amsel", 2)

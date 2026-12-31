@@ -415,6 +415,10 @@ SECTION_SCHEMAS: dict = {
         # the Telegram question stops being forced through regardless
         # of budget — see settings/_consts.py::BIRD_SPECIES_ASK_UNTIL_DEFAULT.
         "bird_species_ask_until_count": int,
+        # Per-species keep floor and weekly keep for the retention sweep
+        # — see settings/_consts.py::BIRD_SPECIES_KEEP_CLIPS_DEFAULT.
+        "bird_species_keep_clips": int,
+        "bird_species_keep_every_days": int,
     },
     # Soft-delete grace period. `trash._grace_days` has always read this
     # key, but it was missing from the section schema, so an

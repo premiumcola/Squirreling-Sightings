@@ -233,7 +233,7 @@ def classify_coral_usb(lsusb_output: str) -> str:
     return "not found"
 
 
-def _emit_boot_inventory(base_cfg: dict, storage_root: Path):
+def _emit_boot_inventory(cfg: dict, storage_root: Path):
     """One-time inventory log at process start. Every line prefixed [boot]
     so a single grep tells the operator what got loaded. Cheap — runs once
     and never again."""
@@ -354,13 +354,13 @@ def _emit_boot_inventory(base_cfg: dict, storage_root: Path):
     )
     # Camera roster — counts, ids, summary. Per-cam bind log lines come
     # later from rebuild_runtimes().
-    cams = base_cfg.get("cameras") or settings.data.get("cameras", []) or []
+    cams = cfg.get("cameras") or settings.data.get("cameras", []) or []
     cam_ids = [c.get("id", "?") for c in cams]
     log.info(
         "[boot] cameras configured: %d (ids: %s)", len(cams), ", ".join(cam_ids) if cam_ids else "—"
     )
     # Detection / classifier setup
-    proc = base_cfg.get("processing", {}) or {}
+    proc = cfg.get("processing", {}) or {}
     det = proc.get("detection") or {}
     det_mode = det.get("mode", "motion_only")
     log.info(
@@ -395,7 +395,7 @@ def _emit_boot_inventory(base_cfg: dict, storage_root: Path):
     # Weather + Telegram + MQTT (config snapshots — runtime status comes
     # later when each subsystem starts).
     w = settings.data.get("weather", {}) or {}
-    loc = base_cfg.get("server", {}).get("location") or {}
+    loc = cfg.get("server", {}).get("location") or {}
     lat, lon = loc.get("lat"), loc.get("lon")
     elev = loc.get("elevation")
     # Single-line resolved location so misconfigurations are visible

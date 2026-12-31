@@ -107,7 +107,7 @@ app_state.settings = settings
 # own log lines, so the inventory sits at the top of every restart's
 # `docker logs` tail.
 try:
-    _emit_boot_inventory(base_cfg, storage_root)
+    _emit_boot_inventory(settings.export_effective_config(base_cfg), storage_root)
 except Exception as _e:
     logging.getLogger(__name__).warning("[boot] inventory render failed: %s", _e)
 # One-shot semantic-id migration. Idempotent — on a clean boot it logs

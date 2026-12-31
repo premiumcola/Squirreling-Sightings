@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import storage_retention
 from .scrub_sprite import SPRITE_DIR
-from .storage_paths import event_date_subdir, event_json_files, find_event_json
+from .storage_paths import event_date_subdir, event_json_files, find_event_json, is_plain_id
 
 # The judgement helpers and the retention sweep live in
 # `storage_retention` together — this file only owns the store. They stay
@@ -116,8 +116,15 @@ class EventStore:
         _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
         return path
 
+    def _event_json(self, camera_id: str, event_id: str) -> Path | None:
+        """Where one camera's event JSON sits; None for an id that is not
+        a single plain path segment (see ``is_plain_id``)."""
+        if not is_plain_id(camera_id):
+            return None
+        return find_event_json(self.camera_dir(camera_id), event_id)
+
     def get_event(self, camera_id: str, event_id: str) -> dict | None:
-        path = find_event_json(self.camera_dir(camera_id), event_id)
+        path = self._event_json(camera_id, event_id)
         if path is None:
             return None
         try:
@@ -152,7 +159,7 @@ class EventStore:
         return None
 
     def update_event(self, camera_id: str, event_id: str, payload: dict) -> bool:
-        path = find_event_json(self.camera_dir(camera_id), event_id)
+        path = self._event_json(camera_id, event_id)
         if path is None:
             return False
         _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
@@ -161,6 +168,8 @@ class EventStore:
     def delete_event_by_id(self, camera_id: str, event_id: str) -> bool:
         """Remove every event-JSON matching `<event_id>.json` under the camera tree.
         Returns True if at least one file was unlinked."""
+        if not (is_plain_id(camera_id) and is_plain_id(event_id)):
+            return False
         cam_dir = self.camera_dir(camera_id)
         matches = list(cam_dir.rglob(f"{event_id}.json"))
         for m in matches:
@@ -310,6 +319,11 @@ class EventStore:
 
     def delete_event(self, camera_id: str, event_id: str) -> dict:
         """Delete event JSON and its snapshot/video file. Returns info about what was deleted."""
+        if not (is_plain_id(camera_id) and is_plain_id(event_id)):
+            # the sprite sweep below globs with event_id: `*` would take every one
+            return dict.fromkeys(
+                ("json_deleted", "snap_deleted", "vid_deleted", "tracks_deleted"), False
+            )
         cam_dir = self.camera_dir(camera_id)
         json_path = find_event_json(cam_dir, event_id)
         event = None

@@ -75,9 +75,18 @@ def event_json_files(cam_dir: Path, start: str | None = None, end: str | None = 
                 yield base / name
 
 
-def _is_plain_name(name: str) -> bool:
-    """One path component with no way up — what every real id is."""
-    return "/" not in name and "\\" not in name and name != ".."
+def is_plain_id(name: str) -> bool:
+    """One literal path component — what every real camera and event id
+    is. Rejects ``.``/``..``, separators and glob characters: a camera id
+    of ``..`` from a URL put the lookup in the storage root, where event
+    ``settings`` was ``settings.json``; an event id of ``*`` made the
+    fallback walk match any event."""
+    return (
+        name not in ("", ".", "..")
+        and "/" not in name
+        and "\\" not in name
+        and not any(c in name for c in "*?[")
+    )
 
 
 def find_event_json(cam_dir: Path, event_id: str) -> Path | None:
@@ -89,15 +98,17 @@ def find_event_json(cam_dir: Path, event_id: str) -> Path | None:
     That is two stat calls where every lookup used to walk the camera's
     whole tree (every clip, thumb, sidecar and sprite), several times per
     recorded event. Only a miss still walks, which keeps events that sit
-    anywhere else (merged, moved, older layouts) reachable.
+    anywhere else (merged, moved, older layouts) reachable. An id that is
+    not a plain name finds nothing (see ``is_plain_id``).
     """
+    if not is_plain_id(event_id):
+        return None
     name = f"{event_id}.json"
-    if _is_plain_name(event_id):
-        subdir = event_date_subdir(event_id)
-        candidates = [cam_dir / name]
-        if subdir is not None:
-            candidates.append(cam_dir / subdir / name)
-        for path in candidates:
-            if path.is_file():
-                return path
+    subdir = event_date_subdir(event_id)
+    candidates = [cam_dir / name]
+    if subdir is not None:
+        candidates.append(cam_dir / subdir / name)
+    for path in candidates:
+        if path.is_file():
+            return path
     return next(cam_dir.rglob(name), None)

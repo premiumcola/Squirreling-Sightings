@@ -60,12 +60,43 @@ def test_a_slow_round_is_not_stacked_and_the_next_one_still_runs():
         const whileOut = count('/api/cameras');
         release();
         await first;
-        m._liveTick();
+        const next = m._liveTick();
         await settle();
-        console.log(JSON.stringify({ whileOut, after: count('/api/cameras') }));
+        const after = count('/api/cameras');
+        release();
+        await next;
+        console.log(JSON.stringify({ whileOut, after }));
         """
     )
     assert out == {"whileOut": 1, "after": 2}
+
+
+def test_a_hung_round_is_aborted_so_the_poll_recovers():
+    """A request that never answers must not hold the busy flag for good."""
+    out = _js(
+        _SETUP
+        + """
+        document.hidden = false;
+        const realSetTimeout = setTimeout;
+        let abortRound = null;
+        globalThis.setTimeout = (fn, ms) =>
+          ms === m.LIVE_TICK_TIMEOUT_MS ? ((abortRound = fn), 0) : realSetTimeout(fn, ms);
+        globalThis.fetch = (url, opt) => {
+          calls.push(String(url));
+          return new Promise((_res, rej) =>
+            opt?.signal?.addEventListener('abort', () => rej(new Error('aborted'))));
+        };
+        const hung = m._liveTick();
+        await m._liveTick();
+        const whileHung = count('/api/cameras');
+        abortRound();
+        await hung;
+        m._liveTick();
+        await settle();
+        console.log(JSON.stringify({ whileHung, after: count('/api/cameras') }));
+        """
+    )
+    assert out == {"whileHung": 1, "after": 2}
 
 
 def test_the_alert_strip_is_fetched_only_while_it_is_shown():

@@ -26,6 +26,9 @@ import { _renderAlertStatusStrip } from './alerting.js';
 
 let _liveUpdateInterval = null;
 let _liveTickBusy = false;
+// A round still unanswered after this long is aborted. Without it one
+// hung request would hold the busy flag forever and freeze every pill.
+export const LIVE_TICK_TIMEOUT_MS = 10000;
 const _prevCamStatuses = new Map();
 // E4 · per-card tracking of the most recent flash timestamps per class.
 // Detection identity is (camId, class, age_s) — a class re-flashes only
@@ -47,8 +50,10 @@ export function startLiveUpdate() {
 export async function _liveTick() {
   if (document.hidden || _liveTickBusy) return;
   _liveTickBusy = true;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), LIVE_TICK_TIMEOUT_MS);
   try {
-    const r = await j('/api/cameras');
+    const r = await j('/api/cameras', { signal: ctl.signal });
     let needsRedraw = false;
     (r.cameras || []).forEach((c) => {
       if (_applyStatusChange(c)) needsRedraw = true;
@@ -71,6 +76,7 @@ export async function _liveTick() {
   } catch {
     /* silent */
   } finally {
+    clearTimeout(timer);
     _liveTickBusy = false;
   }
 }

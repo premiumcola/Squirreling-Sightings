@@ -18,7 +18,7 @@
 import { byId } from '../core/dom.js';
 import { apiPost } from '../core/api.js';
 import { registerAction } from '../core/action-registry.js';
-import { showToast } from '../core/toast.js';
+import { saveErrorReason, withSaveFeedback } from '../core/save-feedback.js';
 
 const FORM_ID = 'retentionForm';
 
@@ -91,16 +91,25 @@ function _initRetentionForm() {
     });
     _paintRow(input);
   });
+  // The button answers (green / red, see core/save-feedback.js); the
+  // status line carries only the reason of a failure, so nothing is
+  // said twice.
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const status = byId(FORM_ID + '_status');
+    if (status) {
+      status.textContent = '';
+      status.classList.remove('is-error');
+    }
     try {
-      await apiPost('/api/settings/app', _collect(form));
-      if (status) status.textContent = 'Gespeichert';
-      showToast('Aufbewahrungsfristen gespeichert.', 'success');
+      await withSaveFeedback(form.querySelector('.btn-save'), () =>
+        apiPost('/api/settings/app', _collect(form)),
+      );
     } catch (err) {
-      if (status) status.textContent = '';
-      showToast('Speichern fehlgeschlagen: ' + (err.message || err), 'error');
+      if (status) {
+        status.textContent = saveErrorReason(err);
+        status.classList.add('is-error');
+      }
     }
   });
 }

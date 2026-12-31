@@ -207,3 +207,30 @@
   font-size: 12px;
   color: var(--muted);
 }
+.ret-status.is-error {
+  color: #f87171;
+}
+/* Save answer on the button itself (core/save-feedback.js): solid green
+   or red with dark text, so it reads at a glance and never dark-on-dark. */
+.ret-actions .btn-save {
+  min-height: 44px;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+.ret-actions .btn-save[aria-busy='true'] {
+  opacity: 0.6;
+}
+.ret-actions .btn-save.is-saved {
+  background: #4ade80;
+  color: #052e16;
+}
+.ret-actions .btn-save.is-failed {
+  background: #f87171;
+  color: #2a0808;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ret-actions .btn-save {
+    transition: none;
+  }
+}

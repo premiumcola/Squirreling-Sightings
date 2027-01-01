@@ -73,3 +73,11 @@ Versionierte daran ist der Auftrag, nicht der Zeitplan.
 ## Stoppen
 
 Zeile in `crontab -e` löschen oder auskommentieren.
+
+## Wöchentliche Erkennungsstudie
+
+Ein zweiter, eigener Lauf: einmal pro Woche ein Thema aus der Erkennung,
+mit echten Kamerabildern gemessen, danach ein Bericht mit Bildern. Auftrag,
+Themen und Vorlage liegen in `docs/recognition-studies/`. Er hängt nicht an
+der crontab: Eine geplante Aufgabe im Claude-Konto schreibt in die offene
+Sitzung auf der Devbox, weil nur sie die Kameras erreicht.

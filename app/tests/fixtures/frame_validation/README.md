@@ -37,15 +37,14 @@ These are real camera frames. The repo is public; the data owner
 their own property are committed here. If a future fixture would
 include identifiable people or readable plates, drop it.
 
-## Why the corrupt/ folder may be empty
+## The corrupt/ frames
 
-Earlier check-in copied "corrupt" frames from the latest test run
-under `_test_022610_2026-05-09_sunset_raw/`, but those slot numbers
-no longer matched corrupt frames — by the time the run executed,
-the validator improvements had already prevented the bottom-strip /
-mid-band corruption from passing validation. The frames at those
-slot indices were in fact backfill copies of clean references.
+Two of the original 4K night frames from 2026-05-09, scaled to 1280x720:
+one with a torn band through the middle, one with a torn band near the
+bottom. They had been dropped two days later because four files of that
+batch (00020, 00022, 00115, 00116) really were clean; the other ten were
+not. The full set is still in git history at `60167e85`.
 
-The maintainer is expected to drop in real corrupt fixtures from
-their own debugging sessions; the test suite handles an empty
-`corrupt/` directory gracefully (pytest collects 0 cases).
+Dull daylight scenes are built synthetically in `test_dull_scene_frames.py`
+instead of being added here: the privacy note above covers night IR
+frames only.

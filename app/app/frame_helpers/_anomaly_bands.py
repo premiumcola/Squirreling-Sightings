@@ -65,6 +65,16 @@ _ANOMALY_CHROMA_SAT_MIN = 60  # only saturated pixels count
 _ANOMALY_CHROMA_ROW_FRAC = 0.01  # threshold = 1 % of row width
 _ANOMALY_CHROMA_MIN_HEIGHT = 20  # rows — minimum band height
 _ANOMALY_CHROMA_PEAK_PCT = 1.0  # peak fraction of row width
+# Decoder garbage scatters its hues around the colour wheel; a lawn, a
+# hedge or a sky in the same rows agrees with itself. Measured on real
+# frames: corrupt strips 0.66–0.88, meadows that used to be rejected
+# 0.25–0.36.
+_ANOMALY_CHROMA_MIN_HUE_SPREAD = 0.5
+_HUE_SAMPLE_ROWS = 200  # rows sampled per run for the spread — plenty for a mean
+# A lost slice starts on a macroblock edge, so the row delta jumps there
+# (20x and more). Grass growing coarser towards the camera never does
+# (1.4x at most on real frames) — it only drifts over the threshold.
+_ANOMALY_BAND_MIN_EDGE_JUMP = 2.0
 
 # Per-camera timestamp-overlay exclusion ──────────────────────────────────
 # Many cameras burn a 1-line clock into the lower-middle of the frame.
@@ -122,6 +132,29 @@ def _longest_above(mask: np.ndarray) -> tuple[int, int]:
     return (longest_start if longest_len > 0 else 0), longest_len
 
 
+def _runs_above(mask: np.ndarray) -> list[tuple[int, int]]:
+    """Every contiguous True run in a 1-D mask as (start, length),
+    longest first."""
+    edges = np.flatnonzero(np.diff(np.r_[0, mask.astype(np.int8), 0]))
+    # Rises and falls alternate, so the edges pair up two by two.
+    runs = [(int(a), int(b - a)) for a, b in edges.reshape(-1, 2)]
+    return sorted(runs, key=lambda r: -r[1])
+
+
+def _has_sharp_edge(row_delta: np.ndarray, start: int, length: int) -> bool:
+    """Whether the band begins or ends abruptly, as a lost slice does."""
+    win = _ANOMALY_BAND_SMOOTH_WIN // 2
+    # cv2.blur smears an edge over the smoothing window, so look around it.
+    reach = _ANOMALY_BAND_SMOOTH_WIN + win
+    for edge in (start, start + length):
+        for k in range(max(win, edge - reach), min(len(row_delta) - win, edge + reach) + 1):
+            above = float(row_delta[k - win : k].mean())
+            below = float(row_delta[k : k + win].mean())
+            if max(above, below) >= _ANOMALY_BAND_MIN_EDGE_JUMP * max(min(above, below), 0.5):
+                return True
+    return False
+
+
 def _row_delta_anomaly_band(
     gray: np.ndarray,
     *,
@@ -158,20 +191,24 @@ def _row_delta_anomaly_band(
         return None
     band_mean = float(smooth[start : start + length].mean())
     z = (band_mean - baseline) / max(float(np.std(smooth)), 0.5)
-    if z < min_z:
+    if z < min_z or not _has_sharp_edge(row_delta, start, length):
         return None
     return (start, length, z)
 
 
 def _chroma_anomaly_band(img_bgr: np.ndarray) -> tuple[int, int, float] | None:
-    """Stage B — find the most intense horizontal chroma band, where
-    "wrong colour" means saturated pixels outside the warm-amber
-    hue wedge (which scene lamps occupy). Returns
-    (band_y_start, band_height, peak_pct) or None.
+    """Stage B — find a horizontal band of decoder colours: saturated
+    pixels outside the warm-amber hue wedge (which scene lamps occupy)
+    whose hues are scattered. Returns (band_y_start, band_height,
+    peak_pct) or None.
 
-    Filters out warm scene lights by hue range — corruption colours
-    (magenta/cyan/green) only appear outside [10, 40]° on OpenCV's
-    H ∈ 0..179 scale."""
+    The scatter is what tells garbage from scenery. Without it every
+    meadow is "saturated and not amber", and the only thing keeping
+    summer frames valid was the 60 % height cap: as soon as the trees
+    above lost their leaves, the lawn alone fell under the cap and the
+    whole frame was thrown away (2027-01-01, sunset run with 76 of 80
+    frames rejected). Every run is looked at, not just the longest, so a
+    lawn cannot hide a corrupt strip next to it."""
     h, w = img_bgr.shape[:2]
     if h < _ANOMALY_BAND_SMOOTH_WIN * 2 or w < 32:
         return None
@@ -187,16 +224,18 @@ def _chroma_anomaly_band(img_bgr: np.ndarray) -> tuple[int, int, float] | None:
         (1, _ANOMALY_BAND_SMOOTH_WIN),
     ).flatten()
     threshold = float(w) * _ANOMALY_CHROMA_ROW_FRAC
-    above = smooth > threshold
-    start, length = _longest_above(above)
-    if length < _ANOMALY_CHROMA_MIN_HEIGHT:
-        return None
-    if length / float(h) > _ANOMALY_BAND_MAX_HEIGHT_FRAC:
-        return None
     peak_pct = float(smooth.max()) / float(w) * 100.0
     if peak_pct < _ANOMALY_CHROMA_PEAK_PCT:
         return None
-    return (start, length, peak_pct)
+    for start, length in _runs_above(smooth > threshold):
+        if length < _ANOMALY_CHROMA_MIN_HEIGHT:
+            break
+        if length / float(h) > _ANOMALY_BAND_MAX_HEIGHT_FRAC:
+            continue
+        rows = slice(start, start + length, max(1, length // _HUE_SAMPLE_ROWS))
+        if _hue_spread(H[rows][wrong_mask[rows]]) >= _ANOMALY_CHROMA_MIN_HUE_SPREAD:
+            return (start, length, peak_pct)
+    return None
 
 
 def is_horizontal_anomaly_band(

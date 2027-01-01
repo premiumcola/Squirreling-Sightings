@@ -20,11 +20,9 @@ from ._anomaly_bands import is_horizontal_anomaly_band
 from ._bright_outlier import is_bright_outlier_dark_scene
 from ._colorbar import is_colorbar
 from ._decode import _MIN_FRAME_H, _MIN_FRAME_W, _decode
-from ._grey import dead_area_score, is_flat_gray_full_frame, is_grey_frame
+from ._grey import dead_area_score, is_flat_gray_full_frame, is_grey_frame, is_grey_toned
 from ._macroblock import is_local_macroblock_anomaly
 from ._profile import (
-    _GREY_TONED_LUMA_MAX,
-    _GREY_TONED_LUMA_MIN,
     _PATTERN_MAGENTA_B_MIN,
     _PATTERN_MAGENTA_DOMINANCE,
     _PATTERN_MAGENTA_DOWNSCALE,
@@ -221,38 +219,9 @@ def is_valid_frame(
     if split:
         return False, split_reason
 
-    # Grey-toned mid-luma gate — frame-level fallback for blocky H.264
-    # macroblock corruption. Such frames have inter-channel variance ≈ 0
-    # (B=G=R from chroma drop-out) and luma stuck in the mid-grey band.
-    # IR/night passes because it's dark; daytime passes because real
-    # scenes carry chroma even under desaturated lighting.
-    #
-    # Chroma std uses a TRIMMED metric (drop the top 10 % of pixel-level
-    # |B-G| and |B-R| differences before std) so a mostly-grey frame
-    # with a small chroma island (e.g. the green LED of a clock or a
-    # red OSD pixel) doesn't escape the gate via the bright outliers.
-    # np.partition is O(n) — no full sort needed.
-    luma = (b + g + r) / 3.0
-    diff_bg = np.abs(img[:, :, 0].astype(np.int16) - img[:, :, 1]).flatten()
-    diff_br = np.abs(img[:, :, 0].astype(np.int16) - img[:, :, 2]).flatten()
-
-    def _trimmed_std(arr, drop_frac=0.10):
-        if arr.size == 0:
-            return 0.0
-        cut = max(1, int(arr.size * (1.0 - drop_frac)))
-        if cut >= arr.size:
-            return float(arr.std())
-        # partition keeps the smallest `cut` elements in the first slots
-        # — order within the kept slice is undefined but std doesn't care.
-        kept = np.partition(arr, cut - 1)[:cut]
-        return float(kept.std())
-
-    chroma_std = (_trimmed_std(diff_bg) + _trimmed_std(diff_br)) / 2.0
-    if (
-        _GREY_TONED_LUMA_MIN <= luma <= _GREY_TONED_LUMA_MAX
-        and chroma_std < profile.grey_toned_chroma_std_max
-    ):
-        return False, (f"grey_toned(luma={luma:.0f},chroma_std={chroma_std:.1f})")
+    grey, grey_reason = is_grey_toned(img, gray, profile=profile)
+    if grey:
+        return False, grey_reason
 
     # Test-pattern colorbar
     bar, bar_reason = is_colorbar(img)

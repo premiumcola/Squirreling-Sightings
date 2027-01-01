@@ -16,6 +16,10 @@ from ._profile import (
     _GREY_MIDBAND_MAX,
     _GREY_MIDBAND_MIN,
     _GREY_MIDBAND_TOTAL_STD,
+    _GREY_TONED_CHROMA_STD_MAX,
+    _GREY_TONED_COARSE_STD_MAX,
+    _GREY_TONED_LUMA_MAX,
+    _GREY_TONED_LUMA_MIN,
     _TILE_BLUR_KSIZE,
     _TILE_CHROMA_STD_FLOOR,
     _TILE_DEAD_BLURRED_STD_FLOOR,
@@ -167,3 +171,39 @@ def is_flat_gray_full_frame(img) -> tuple[bool, str]:
     if _FLAT_GRAY_BAND_MIN <= m <= _FLAT_GRAY_BAND_MAX and s < _FLAT_GRAY_STD_MAX:
         return True, f"flat_gray_full_frame(mean={m:.0f},std={s:.1f})"
     return False, ""
+
+
+def _trimmed_std(arr: np.ndarray, drop_frac: float = 0.10) -> float:
+    """Std without the largest ``drop_frac`` of the values, so a mostly
+    grey frame with a small colour island (the green LED of a clock, a
+    red OSD pixel) still measures as grey."""
+    if arr.size == 0:
+        return 0.0
+    cut = max(1, int(arr.size * (1.0 - drop_frac)))
+    if cut >= arr.size:
+        return float(arr.std())
+    # partition keeps the smallest `cut` elements in the first slots —
+    # their order is undefined, which std doesn't care about.
+    return float(np.partition(arr, cut - 1)[:cut].std())
+
+
+def is_grey_toned(
+    img: np.ndarray, gray: np.ndarray, profile: FrameValidatorProfile | None = None
+) -> tuple[bool, str]:
+    """Whole-frame macroblock noise: mid-luma, no colour AND no tonal
+    range. The last condition is what an overcast winter day has and
+    decoder noise hasn't — a dull scene is short of colour, never of
+    light and dark."""
+    luma = float(img.mean())
+    if not _GREY_TONED_LUMA_MIN <= luma <= _GREY_TONED_LUMA_MAX:
+        return False, ""
+    coarse = float(cv2.resize(gray, (64, 36), interpolation=cv2.INTER_AREA).std())
+    if coarse >= _GREY_TONED_COARSE_STD_MAX:
+        return False, ""
+    blue = img[:, :, 0].astype(np.int16)
+    diffs = (np.abs(blue - img[:, :, c]).ravel() for c in (1, 2))
+    chroma_std = sum(_trimmed_std(d) for d in diffs) / 2.0
+    limit = profile.grey_toned_chroma_std_max if profile else _GREY_TONED_CHROMA_STD_MAX
+    if chroma_std >= limit:
+        return False, ""
+    return True, f"grey_toned(luma={luma:.0f},chroma_std={chroma_std:.1f},coarse_std={coarse:.0f})"

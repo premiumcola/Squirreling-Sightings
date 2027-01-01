@@ -113,12 +113,16 @@ _TILE_DEAD_FRACTION = 0.35  # > 35 % dead tiles → reject the frame
 # frames that escape the per-tile dead-area test because each tile has
 # variance from block-to-block randomness — but the WHOLE FRAME is grey-toned
 # (B≈G≈R) and sits at mid-luma. Real IR-night frames are also chroma-flat but
-# they're dark (luma well below 80), so the luma-band guard prevents false
-# positives. Real daytime frames have plenty of inter-channel variation and
-# easily clear the chroma threshold.
+# they're dark (luma well below 80), so the luma-band guard keeps them out.
+# Colour alone does not settle it: an overcast winter garden measures a chroma
+# std of 5.8–7.9 and was rejected for it (2027-01-01). What macroblock noise
+# never has is tonal range — see _GREY_TONED_COARSE_STD_MAX.
 _GREY_TONED_LUMA_MIN = 100.0
 _GREY_TONED_LUMA_MAX = 160.0
 _GREY_TONED_CHROMA_STD_MAX = 8.0
+# Std of the frame shrunk to 64x36. Noise averages out at that size, a real
+# scene keeps its bright sky and dark trees: garbage 0–15, real frames 38–85.
+_GREY_TONED_COARSE_STD_MAX = 25.0
 
 
 # ── Validator profiles (DAY / TWILIGHT / NIGHT) ──────────────────────────────

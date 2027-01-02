@@ -32,6 +32,14 @@ from ._consts import (
     log,
 )
 
+#: Outermost values at which a reading may still count as fog. 5000 m is
+#: the end of the slider in Settings → Ereignistypen; at a contrast of
+#: 0.25 the severity below reaches 0. A stored 999999 m / 1.0 switched
+#: both tests off: every poll was "fog" and each cooldown ended in
+#: another clip, in clear weather.
+FOG_VIS_LIMIT_M = 5000.0
+FOG_CONTRAST_LIMIT = 0.25
+
 
 class DetectionMixin:
     """Per-event detector logic (thunder/rain/fog/sunset) + sun position helper.
@@ -206,7 +214,8 @@ class DetectionMixin:
         vis = d.get("visibility")
         if vis is None:
             return False, 0.0
-        if float(vis) >= float(cfg.get("vis_max_m", 1000)):
+        vis_max, contrast_max = self._fog_thresholds(cfg)
+        if float(vis) >= vis_max:
             return False, 0.0
         # Frame-based confirmation: average contrast on the most recent
         # sub-stream frame of any opted-in camera. Open-Meteo's visibility
@@ -215,10 +224,27 @@ class DetectionMixin:
         if contrast is None:
             # No frame to confirm — be conservative, don't trigger.
             return False, 0.0
-        if contrast > float(cfg.get("contrast_max", 0.25)):
+        if contrast > contrast_max:
             return False, 0.0
         sev = max(0.0, min(1.0, 1.0 - contrast * 4.0))
         return True, sev
+
+    def _fog_thresholds(self, cfg: dict) -> tuple[float, float]:
+        """``(vis_max_m, contrast_max)``, held inside what can be fog.
+
+        The stored setting stays as it is; the log says once per start
+        that a tighter value is in force."""
+        stored = (float(cfg.get("vis_max_m", 1000)), float(cfg.get("contrast_max", 0.25)))
+        used = (min(stored[0], FOG_VIS_LIMIT_M), min(stored[1], FOG_CONTRAST_LIMIT))
+        if used != stored and not getattr(self, "_fog_limit_logged", False):
+            self._fog_limit_logged = True
+            log.warning(
+                "[weather] Nebel-Schwelle %.0f m / Kontrast %.2f trifft auf jedes Wetter zu — "
+                "gerechnet wird mit %.0f m / %.2f",
+                *stored,
+                *used,
+            )
+        return used
 
     def _detect_sunset(self, cfg: dict, sun: dict, d: dict) -> tuple[bool, float]:
         alt = sun.get("altitude")

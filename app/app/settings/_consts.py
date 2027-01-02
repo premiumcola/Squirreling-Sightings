@@ -191,6 +191,10 @@ WEATHER_DEFAULTS: dict = {
 #     individually precious — SHORTER than the blanket default, per
 #     the explicit ask that a daily sunrise/sunset not eat 90 days of
 #     disk by default.
+#   sun_timelapses_keep_every_days  — beyond that window the best video
+#     per camera and phase stays for every span of this many days, so the
+#     archive holds all seasons („wie von vögeln zu jeder jahreszeit").
+#     0 = off. About 1.5 GB a year for two cameras.
 #   retention_recaps_days           — quarterly/yearly compilations
 #     (_recaps.py). A flat day-count is the wrong unit for something
 #     that fires 4x/year, so this is a generous flat floor ONLY; the
@@ -204,6 +208,7 @@ WEATHER_RETENTION_DEFAULTS: dict = {
     "retention_sightings_days": 90,
     "retention_event_timelapses_days": 120,
     "retention_sun_timelapses_days": 21,
+    "sun_timelapses_keep_every_days": 7,
     "retention_recaps_days": 400,
     # Manual events are authored by hand and cost a few hundred bytes;
     # they were swept by nothing at all until now (the sweep walked

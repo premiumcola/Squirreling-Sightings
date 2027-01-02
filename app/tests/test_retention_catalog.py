@@ -99,6 +99,7 @@ def test_the_panel_carries_every_category_that_deletes_something():
         "weather_sightings",
         "weather_event_timelapses",
         "weather_sun_timelapses",
+        "weather_sun_keep_every_days",
         "weather_recaps",
         "weather_manual_events",
         "bird_species_video_cap",
@@ -237,8 +238,9 @@ def test_a_saved_row_can_actually_be_lowered_afterwards(row, runtime):
 _UNSWEPT_ROWS = tuple(row for row in RETENTION_ROWS if not row.runtime_key)
 
 
-def test_exactly_the_species_rows_have_no_sweep_behind_them():
+def test_exactly_the_shielding_rows_have_no_sweep_behind_them():
     assert {row.key for row in _UNSWEPT_ROWS} == {
+        "weather_sun_keep_every_days",
         "bird_species_video_cap",
         "bird_species_ask_until_count",
         "bird_species_keep_clips",

@@ -39,8 +39,8 @@ which ``runtime.*`` key the widening guard tracks each category under.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 
+from .retention_types import RetentionGroup, RetentionRow
 from .settings._consts import (
     BIRD_SPECIES_ASK_UNTIL_DEFAULT,
     BIRD_SPECIES_KEEP_CLIPS_DEFAULT,
@@ -59,59 +59,6 @@ log = logging.getLogger(__name__)
 #: there rather than here so ``maintenance`` keeps working without this
 #: module, and pinned equal by the catalog test.
 MOTION_FALLBACK_DAYS = 14
-
-
-@dataclass(frozen=True)
-class RetentionRow:
-    """One configurable retention window.
-
-    ``section`` / ``field`` are the settings.json coordinates — also what
-    the rendered control carries as ``data-section`` / ``data-field``, so
-    a save is a straight DOM walk. ``fallback_field`` is the key inside
-    the same section consulted when ``field`` is literally absent (the
-    weather categories defer to the legacy blanket ``retention_days``,
-    which a real install may still be the only thing carrying a number).
-    """
-
-    key: str
-    section: str
-    field: str
-    label: str
-    hint: str
-    group: str
-    default: int
-    minimum: int
-    maximum: int
-    #: The nightly-sweep widening-guard key this row is enforced under.
-    #: Empty for a row that governs something OTHER than an unattended
-    #: deletion window (e.g. a live record-time cap) — ``acknowledge_payload``
-    #: skips those, since the guard exists only to stop a sweep from
-    #: silently deleting more than the operator last confirmed.
-    runtime_key: str
-    fallback_field: str | None = None
-    #: True when ``0`` is a legitimate value meaning "nie löschen" rather
-    #: than the "delete everything" hazard ``MIN_RETENTION_DAYS`` refuses.
-    off_at_zero: bool = False
-    #: Unit word shown after the number. "Tage" for every existing
-    #: retention window; a row measuring something else (clip counts,
-    #: say) names its own.
-    unit: str = "Tage"
-
-
-@dataclass(frozen=True)
-class RetentionGroup:
-    """A titled block of rows, optionally with its own Auto-Cleanup
-    switch. Two switches, not one: ``storage.auto_cleanup_enabled`` and
-    ``weather.auto_cleanup_enabled`` gate two independent nightly sweeps
-    and were separately settable before this panel existed. Collapsing
-    them into a single master toggle would silently take that apart."""
-
-    key: str
-    title: str
-    note: str
-    rows: tuple[RetentionRow, ...]
-    toggle_section: str = ""
-    toggle_field: str = ""
 
 
 def weather_runtime_key(category: str) -> str:
@@ -189,8 +136,9 @@ RETENTION_GROUPS: tuple[RetentionGroup, ...] = (
     RetentionGroup(
         key="wetter",
         title="Wetter-Aufnahmen",
-        note="Angepinnte Einträge bleiben dauerhaft erhalten. Wetter-Dateien werden "
-        "endgültig gelöscht — sie gehen nicht durch den Papierkorb.",
+        note="Angepinnte Einträge bleiben dauerhaft erhalten. Abgelaufene Clips und "
+        "Zeitraffer wandern in den Papierkorb, Recaps und manuelle Ereignisse "
+        "werden endgültig gelöscht.",
         toggle_section="weather",
         toggle_field="auto_cleanup_enabled",
         rows=(
@@ -232,6 +180,20 @@ RETENTION_GROUPS: tuple[RetentionGroup, ...] = (
                 maximum=365,
                 runtime_key=weather_runtime_key("sun_timelapses"),
                 fallback_field="retention_days",
+            ),
+            RetentionRow(
+                key="weather_sun_keep_every_days",
+                section="weather",
+                field="sun_timelapses_keep_every_days",
+                label="Davon bleibt eins je",
+                hint="Je Zeitraum bleibt das beste Video pro Kamera, Aufgang und "
+                "Untergang getrennt, damit jede Jahreszeit drin ist — 0 = aus",
+                group="wetter",
+                default=WEATHER_RETENTION_DEFAULTS["sun_timelapses_keep_every_days"],
+                minimum=0,
+                maximum=365,
+                # A shield like `bird_species_keep_every_days`, not a window.
+                runtime_key="",
             ),
             RetentionRow(
                 key="weather_recaps",

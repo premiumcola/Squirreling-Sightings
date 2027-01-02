@@ -15,7 +15,8 @@ defaults and the reasoning behind each one):
 
     sightings          — raw thunder/heavy_rain/snow/fog clips
     event_timelapses   — thunder_rising/front_passing/storm_front
-    sun_timelapses     — sunrise/sunset
+    sun_timelapses     — sunrise/sunset; one per week stays, see
+                          ``_sun_keep.py``
     recaps             — quarterly/yearly compilations (own rule —
                           see :meth:`WeatherRetentionMixin._sweep_recaps`)
 
@@ -36,6 +37,7 @@ from pathlib import Path
 
 from ..storage_retention import MIN_RETENTION_DAYS, nightly_window
 from ._consts import SUN_SKIP_EVENT_TYPE, _safe_dt, log
+from ._sun_keep import sun_keepers
 
 #: Directory names under storage/weather/<cam_id>/ bucketed by which
 #: retention category governs them. Anything not listed here (a future
@@ -170,6 +172,18 @@ class WeatherRetentionMixin:
         except (TypeError, ValueError):
             return self._category_baseline_days(category)
 
+    def _sun_keep_every_days(self) -> int:
+        """``weather.sun_timelapses_keep_every_days``; 0 = off. An
+        unreadable value means the default, never "keep nothing"."""
+        # Here, not at the top: settings._consts itself reaches this package.
+        from ..settings._consts import WEATHER_RETENTION_DEFAULTS
+
+        key = "sun_timelapses_keep_every_days"
+        try:
+            return max(0, int(self._weather_section().get(key)))
+        except (TypeError, ValueError):
+            return WEATHER_RETENTION_DEFAULTS[key]
+
     # ── scheduling ───────────────────────────────────────────────────
 
     def _register_retention_job(self):
@@ -278,13 +292,16 @@ class WeatherRetentionMixin:
         cutoff = datetime.now() - timedelta(days=retention_days)
         # A list: deleting removes the very files the walk iterates over.
         entries = list(self._category_manifests(root, category))
+        keepers: set[Path] = set()
+        if category == "sun_timelapses":
+            keepers = sun_keepers(entries, self._sun_keep_every_days())
         removed = 0
         pinned = 0
         for manifest, entry, started in entries:
             if entry.get("pinned"):
                 pinned += 1
                 continue
-            if started >= cutoff:
+            if started >= cutoff or manifest in keepers:
                 continue
             if self._delete_sighting_files(manifest):
                 removed += 1

@@ -590,6 +590,21 @@ storage/
   person_registry.json          # gitignored
 ```
 
+### Tell jFlow before the storage layout changes
+
+jFlow copies `storage/` every night (Roman, 02.01.2027). Its job knows
+the folders by name and stops when too many files vanish at once.
+
+- BEFORE pushing one of these, send the jFlow session a message
+  (SendMessage) with what changes and when:
+  - a new, renamed or removed folder under `storage/`, or a moved path
+  - a new or changed deletion rule or retention period
+  - a one-time cleanup that removes many files
+- The message informs, it does not ask for approval. Deleting still
+  needs Roman's yes.
+- Cloud sessions and subagents message nobody: put the change in the
+  completion summary, so the main session can pass it on.
+
 ## Tests
 
 ```bash

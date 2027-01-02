@@ -22,20 +22,20 @@ defaults and the reasoning behind each one):
 A sighting whose manifest carries ``"pinned": true`` is skipped
 regardless of age — the "keep forever" flag set via
 ``POST /api/weather/sightings/<id>/pin`` (``routes/weather_pin.py``).
-Deletion itself reuses ``ManifestsMixin.delete_sighting`` rather than a
-second file-removal routine — that method already hard-deletes every
-sidecar by stem, which is the existing convention for weather-scoped
-deletes (see ``trash.py``'s module docstring: weather deletes are
-hard, unlike the soft-delete-to-trash the main event store uses).
+Deletion itself reuses ``ManifestsMixin._delete_sighting_files``, which
+moves the clip with all its sidecars to the trash. It gets the manifest's
+PATH, not its id: a stored id may name a file that no longer exists (see
+``_sighting_files.py``).
 """
 
 from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from ..storage_retention import MIN_RETENTION_DAYS, nightly_window
-from ._consts import _safe_dt, log
+from ._consts import SUN_SKIP_EVENT_TYPE, _safe_dt, log
 
 #: Directory names under storage/weather/<cam_id>/ bucketed by which
 #: retention category governs them. Anything not listed here (a future
@@ -276,8 +276,24 @@ class WeatherRetentionMixin:
         if not root.exists():
             return 0, 0
         cutoff = datetime.now() - timedelta(days=retention_days)
+        # A list: deleting removes the very files the walk iterates over.
+        entries = list(self._category_manifests(root, category))
         removed = 0
         pinned = 0
+        for manifest, entry, started in entries:
+            if entry.get("pinned"):
+                pinned += 1
+                continue
+            if started >= cutoff:
+                continue
+            if self._delete_sighting_files(manifest):
+                removed += 1
+        return removed, pinned
+
+    def _category_manifests(self, root: Path, category: str):
+        """Yield ``(path, manifest, started)`` for every sighting of
+        ``category``. Files without an id (quality sidecars) and the notes
+        of runs that produced no video are not sightings and stay put."""
         for cam_dir in root.iterdir():
             if not cam_dir.is_dir() or cam_dir.name in ("recaps", MANUAL_EVENTS_DIRNAME):
                 continue
@@ -286,25 +302,17 @@ class WeatherRetentionMixin:
                     continue
                 if _dir_category(evt_dir.name) != category:
                     continue
-                # Materialise the glob before deleting — delete_sighting
-                # removes the very files this loop is iterating over.
-                for jf in list(evt_dir.glob("*.json")):
+                for jf in evt_dir.glob("*.json"):
                     try:
                         m = json.loads(jf.read_text(encoding="utf-8"))
+                        if not m.get("id") or m.get("event_type") == SUN_SKIP_EVENT_TYPE:
+                            continue
+                        started = _safe_dt(m.get("started_at", "")) or datetime.fromtimestamp(
+                            jf.stat().st_mtime
+                        )
                     except Exception:
                         continue
-                    if m.get("pinned"):
-                        pinned += 1
-                        continue
-                    started = _safe_dt(m.get("started_at", "")) or datetime.fromtimestamp(
-                        jf.stat().st_mtime
-                    )
-                    if started >= cutoff:
-                        continue
-                    sighting_id = m.get("id")
-                    if sighting_id and self.delete_sighting(sighting_id):
-                        removed += 1
-        return removed, pinned
+                    yield jf, m, started
 
     def _sweep_manual_events(self, retention_days: int) -> int:
         """Delete manual events whose saved range ended before the cutoff.

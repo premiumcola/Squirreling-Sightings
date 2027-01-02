@@ -32,6 +32,7 @@ from ._consts import (
     _safe_subset,
     log,
 )
+from ._sighting_files import repair_identity, sighting_files
 
 
 class ManifestsMixin:
@@ -114,6 +115,10 @@ class ManifestsMixin:
                         m = json.loads(jf.read_text(encoding="utf-8"))
                     except Exception:
                         continue
+                    # No id, no sighting: the quality sidecars
+                    # (`<name>.mp4.qa.json`) match the same glob.
+                    if not isinstance(m, dict) or not m.get("id"):
+                        continue
                     started = _safe_dt(m.get("started_at", "")) or datetime.min
                     if since_dt and started < since_dt:
                         continue
@@ -166,6 +171,9 @@ class ManifestsMixin:
                     ):
                         continue
                     counts[et] = counts.get(et, 0) + 1
+                    if self._manifest_path_for(m["id"]) != jf:
+                        m["event_type"] = et
+                        repair_identity(m, jf)
                     items.append(m)
         items.sort(key=lambda m: m.get("started_at", ""), reverse=True)
         total = len(items)
@@ -221,36 +229,33 @@ class ManifestsMixin:
         path = self._manifest_path_for(sighting_id)
         if path is None:
             return False
-        stem = path.with_suffix("")
-        # Known sidecar extensions for weather sightings. Listed
-        # explicitly rather than glob'd so we never delete unrelated
-        # files that happen to share the stem in the same directory.
-        sidecar_exts = (".json", ".mp4", ".jpg", ".jpeg", ".webp", ".tracks.json")
-        # Weather deletes used to be HARD while motion deletes went to the
-        # Papierkorb — a split that only worked while the two archives were
-        # two screens. They are becoming one library with one Papierkorb
-        # button, and a button that restores half the grid and silently
-        # destroys the other half is worse than no button. So: same trash,
-        # same grace period, same restore path.
-        present = []
-        for ext in sidecar_exts:
-            p = (
-                stem.with_suffix(ext)
-                if ext.startswith(".") and ext.count(".") == 1
-                else stem.with_name(stem.name + ext)
-            )
-            if p.exists():
-                present.append(p)
+        if not self._delete_sighting_files(path):
+            log.info("[weather] delete %s: nothing on disk — treated as already-gone", sighting_id)
+        return True
+
+    def _delete_sighting_files(self, manifest: Path) -> bool:
+        """Move every file of the sighting at ``manifest`` to the trash.
+        Returns whether anything was there.
+
+        Weather deletes used to be HARD while motion deletes went to the
+        Papierkorb — a split that only worked while the two archives were
+        two screens. They are becoming one library with one Papierkorb
+        button, and a button that restores half the grid and silently
+        destroys the other half is worse than no button. So: same trash,
+        same grace period, same restore path.
+        """
+        name = manifest.name[: -len(".json")]
+        present = sighting_files(manifest)
         any_removed = False
         if present:
             try:
                 from ..trash import retire_to_trash
 
-                cam_id = str(sighting_id).split("__", 1)[0] or "weather"
-                moved = retire_to_trash(self._sightings_dir().parent, cam_id, stem.name, present)
+                cam_id = manifest.parent.parent.name or "weather"
+                moved = retire_to_trash(self._sightings_dir().parent, cam_id, name, present)
                 any_removed = moved > 0
             except Exception as e:
-                log.warning("[weather] delete %s: Papierkorb nicht erreichbar: %s", sighting_id, e)
+                log.warning("[weather] delete %s: Papierkorb nicht erreichbar: %s", name, e)
             # Anything the trash could not file away is still removed —
             # `retire_to_trash` leaves such a file in place on purpose, and
             # a delete that silently leaves the clip in the grid would read
@@ -268,17 +273,15 @@ class ManifestsMixin:
         # capture — `.scratch_<stem>/` next to the manifest. Best-
         # effort only; never blocks the delete result.
         try:
-            scratch = stem.parent / f".scratch_{stem.name}"
+            scratch = manifest.parent / f".scratch_{name}"
             if scratch.exists() and scratch.is_dir():
                 import shutil as _sh
 
                 _sh.rmtree(scratch, ignore_errors=True)
                 any_removed = True
         except Exception as e:
-            log.debug("[weather] delete scratch %s: %s", sighting_id, e)
-        if not any_removed:
-            log.info("[weather] delete %s: nothing on disk — treated as already-gone", sighting_id)
-        return True
+            log.debug("[weather] delete scratch %s: %s", name, e)
+        return any_removed
 
     def set_sighting_pinned(self, sighting_id: str, pinned: bool) -> bool:
         """Toggle the "keep forever" flag on one sighting's manifest.

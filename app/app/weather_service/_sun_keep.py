@@ -28,9 +28,9 @@ def sun_keepers(entries: Iterable[tuple[Path, dict, datetime]], every_days: int)
     ``every_days`` days the best video. ``0`` switches the rule off.
 
     Best is a pinned one, then a scheduled run over a test run, then the
-    largest file — more frames and more happening in the sky. A video too
-    small to be one never takes a slot, otherwise a failed encode would
-    push out the good evening next to it.
+    one with the most golden light (``_sun_light.py``), then the largest
+    file. A video too small to be one never takes a slot, otherwise a
+    failed encode would push out the good evening next to it.
     """
     # Here, not at the top: media_index pulls in camera_runtime, which needs
     # settings._consts — and that module loads this package halfway through.
@@ -44,7 +44,10 @@ def sun_keepers(entries: Iterable[tuple[Path, dict, datetime]], every_days: int)
             continue
         phase = entry.get("sun_phase") or manifest.parent.name
         slot = (manifest.parent.parent.name, phase, period)
-        rank = (bool(entry.get("pinned")), not entry.get("is_test"), size, manifest.name)
+        # -1 for a video the decoder could not read: any readable one wins.
+        rating = (entry.get("light") or {}).get("rating")
+        golden = -1 if rating is None else rating
+        rank = (bool(entry.get("pinned")), not entry.get("is_test"), golden, size, manifest.name)
         if slot not in best or rank > best[slot][0]:
             best[slot] = (rank, manifest)
     return {manifest for _, manifest in best.values()}

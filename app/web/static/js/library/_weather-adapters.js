@@ -26,6 +26,9 @@
 // unset, which is exactly the "older records without sun_event_at"
 // fallback `sightingCardHTML` already has.
 //
+// `light` (how golden a sunrise or sunset is) travels along, because its
+// chip is the one thing a sun card says about its content.
+//
 // NOT available from the library feed at all, so these render as their
 // harmless empty state rather than a real value: `score`/`severity`
 // (no percentage chip), `duration_s`/`file_size_bytes` (no bottom-right
@@ -40,6 +43,7 @@ export function adaptSightingItem(item) {
     event_type: extra.event_type,
     api_snapshot: extra.api_snapshot,
     sun_snapshot: extra.sun_snapshot,
+    light: extra.light,
     started_at: item.start,
   };
 }

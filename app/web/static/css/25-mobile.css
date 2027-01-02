@@ -784,6 +784,11 @@ body.sidebar-locked {
     width: 18px;
     height: 18px;
   }
+  /* Keep the light rating clear of the play triangle. */
+  .ws-score-chip--hint svg,
+  .ws-score-chip--plain svg {
+    display: none;
+  }
   /* The badge stack no longer needs to clear a wide pill, so the
      secondary species line may use the width the name gave up. */
   .mmc-badges {

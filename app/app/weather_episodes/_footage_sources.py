@@ -124,6 +124,7 @@ def weather_candidates(weather_service, since=None, until=None) -> list:
                     "event_type": m.get("event_type"),
                     "api_snapshot": m.get("api_snapshot"),
                     "sun_snapshot": m.get("sun_snapshot"),
+                    "light": m.get("light"),
                 },
             }
         )

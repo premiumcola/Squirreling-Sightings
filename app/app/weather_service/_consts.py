@@ -123,13 +123,12 @@ HISTORY_MAXLEN = 315_360
 
 # Per-event-type score DOMAIN (min, max) a trigger's severity can occupy.
 # Every detector in _detection.py clamps its severity to the full [0, 1]
-# range, but _sun_tl's "sky quality" score is 0.5 + 0.5*(1 - cloud/100) —
-# bounded to [0.5, 1.0], since even a fully-overcast capture keeps a
-# "floor of dignity" (the Sichtungen card explicitly reads "50% = stark
-# bewölkt", never lower) instead of reading 0%. A quality gate authored
+# range, but the sun score (_sun_light.light_score: how much golden light
+# the pictures show, cloud cover as a fallback) is bounded to [0.5, 1.0]:
+# even a grey evening keeps a "floor of dignity". A quality gate authored
 # for the [0, 1] convention (push.weather.min_score in _clip.py, the
 # recap candidate floor in _recaps.py) is therefore a structural no-op
-# against sun-timelapse: every capture, however overcast, clears a
+# against sun-timelapse: every capture, however grey, clears a
 # literal 0.4 once its domain never goes below 0.5. Rescaling the
 # configured floor onto each type's own domain keeps "turn the dial up =
 # stricter, proportionally" true for every event type, not only the ones

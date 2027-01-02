@@ -37,6 +37,7 @@ from .._consts import (
     _safe_subset,
     log,
 )
+from .._sun_light import best_image, light_score, rate_images
 
 # 70/30 pre-event bias on the sun-timelapse window: most of the captured
 # minutes sit BEFORE the sun event so a sunrise video starts in twilight
@@ -1551,15 +1552,12 @@ class SunTimelapseMixin:
             )
             _finalise_scratch()
             return
-        # Write thumb from the middle JPEG (~halfway through the sun event).
+        light = rate_images(images, window_seconds / 60.0)
         try:
-            mid = images[len(images) // 2]
-            thumb_path.write_bytes(mid.read_bytes())
+            thumb_path.write_bytes(best_image(images, light).read_bytes())
         except Exception:
             pass
-        # Score: clear sky → higher.
-        cloud = (api_snapshot or {}).get("cloud_cover")
-        score = 0.5 + 0.5 * (1.0 - (float(cloud) / 100.0)) if cloud is not None else 0.6
+        score = light_score(light, (api_snapshot or {}).get("cloud_cover"))
         # Use the same phase suffix as the API surfaces (`_rise` / `_set`)
         # so the id round-trips through `_manifest_path_for`.
         phase_suffix = "rise" if phase == "sunrise" else "set"
@@ -1576,8 +1574,9 @@ class SunTimelapseMixin:
             # the Sichtungen card prefers this so the user sees
             # "Sonnenuntergang 20:32" instead of the window-end.
             "sun_event_at": sun_dt.isoformat(timespec="seconds"),
-            "score": round(float(score), 3),
-            "severity": round(float(score), 3),
+            "score": score,
+            "severity": score,
+            "light": light,
             "window_min": round(window_seconds / 60.0, 2),
             "window_seconds": window_seconds,
             "interval_s": interval_s,

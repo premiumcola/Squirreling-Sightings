@@ -18,6 +18,7 @@ import { pinToggleHTML } from './pin-toggle.js';
 import { manualEventCategories, manualCategoryMeta } from './_manual-event-cats.js';
 import { episodeSparklineSvg } from './_episode-sparkline.js';
 import { episodeFootageCardHTML } from './_episode-footage-card.js';
+import { lightChipHTML, severityChipHTML } from './_score-chip.js';
 import { _WS_BADGE_STYLE, _WS_SUB_BADGE_BASE } from './_card-style.js';
 import {
   episodeTitle,
@@ -89,13 +90,7 @@ export function sightingCardHTML(s, idx, isActive) {
     year: '2-digit',
   });
   const timeLabel = t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  const sevPct = Math.round((s.score || s.severity || 0) * 100);
-  // The percentage means different things per type; the same text feeds the
-  // tap-to-explain toast since title= doesn't surface on touch.
   const isSunTl = typeof s.event_type === 'string' && s.event_type.startsWith('sun_timelapse');
-  const scoreTip = isSunTl
-    ? 'Himmelsqualität · 100% = klarer Himmel, 50% = stark bewölkt'
-    : 'Stärke des Wetterereignisses';
   const color = meta.color || '#94a3b8';
   const subBadge = `${_WS_SUB_BADGE_BASE};color:${color}`;
   const displayLabel = sightingLabel(s, meta);
@@ -104,10 +99,7 @@ export function sightingCardHTML(s, idx, isActive) {
   const thumbHtml = isActive
     ? `<img class="ws-card-thumb" loading="lazy" src="/api/weather/sightings/${encodeURIComponent(s.id)}/thumb" alt="${esc(displayLabel)}" onerror="this.style.opacity=0.2"/>`
     : `<div class="ws-card-thumb ws-card-thumb--orphan" aria-hidden="true"></div>`;
-  const scoreChip =
-    sevPct > 0
-      ? `<span class="ws-score-chip" role="button" tabindex="0" style="pointer-events:auto" title="${esc(scoreTip)}" aria-label="${sevPct} Prozent, ${esc(scoreTip)}" data-score-tip="${esc(scoreTip)}">${sevPct}%<span class="ws-score-info" aria-hidden="true">ⓘ</span></span>`
-      : '';
+  const scoreChip = isSunTl ? lightChipHTML(s.light) : severityChipHTML(s.score || s.severity);
   const rightStack =
     durLabel || sizeLabel
       ? `<div class="ws-card-stack ws-card-stack--r">${durLabel ? `<div style="${_WS_BADGE_STYLE}">${durLabel}</div>` : ''}${sizeLabel ? `<div style="${subBadge}">${sizeLabel}</div>` : ''}</div>`

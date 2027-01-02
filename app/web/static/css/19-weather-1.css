@@ -157,6 +157,27 @@
   cursor: help;
   line-height: 1.4;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+}
+/* A 44 px finger target around the small chip. */
+.ws-score-chip::after {
+  content: '';
+  position: absolute;
+  inset: -13px -6px;
+}
+.ws-score-chip svg {
+  width: 13px;
+  height: 13px;
+}
+.ws-score-chip--golden {
+  color: #2a1602;
+  background: #fbbf24;
+}
+.ws-score-chip--hint {
+  color: #fcd34d;
+}
+.ws-score-chip--plain {
+  color: #cbd5e1;
 }
 .ws-score-chip .ws-score-info {
   opacity: 0.7;

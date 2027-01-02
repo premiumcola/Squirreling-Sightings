@@ -38,6 +38,7 @@ from pathlib import Path
 from ..storage_retention import MIN_RETENTION_DAYS, nightly_window
 from ._consts import SUN_SKIP_EVENT_TYPE, _safe_dt, log
 from ._sun_keep import sun_keepers
+from ._sun_light import rate_missing
 
 #: Directory names under storage/weather/<cam_id>/ bucketed by which
 #: retention category governs them. Anything not listed here (a future
@@ -215,7 +216,23 @@ class WeatherRetentionMixin:
 
     # ── the sweep ────────────────────────────────────────────────────
 
+    def _rate_sun_videos(self):
+        """Give every sun video its light rating before the sweep picks
+        the best one of the week. Costs nothing once all are rated."""
+        root = self._sightings_dir()
+        if not root.exists():
+            return
+        try:
+            entries = list(self._category_manifests(root, "sun_timelapses"))
+            rated = rate_missing((manifest, entry) for manifest, entry, _ in entries)
+        except Exception as e:
+            log.warning("[weather] light rating failed: %s", e)
+            return
+        if rated:
+            log.info("[weather] light: %d Sonnenvideos bewertet", rated)
+
     def _run_weather_retention_sweep(self):
+        self._rate_sun_videos()
         if not self._auto_cleanup_enabled():
             log.info(
                 "[weather] autoclean deaktiviert (weather.auto_cleanup_enabled) — übersprungen"

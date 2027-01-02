@@ -61,7 +61,7 @@ export function timelapseCardHTML(item) {
           ${date ? `<div style="${_BADGE_STYLE}">${esc(date)}</div>` : ''}
           ${time ? `<div style="${_BADGE_STYLE};color:${accent};background:none;opacity:.85">${esc(time)}</div>` : ''}
         </div>
-        <div style="position:absolute;top:6px;left:6px;z-index:2"><span class="mmc-tl-badge">${objIconSvg('timelapse', 12)}${esc(camName)}</span></div>
+        <div style="position:absolute;top:6px;left:6px;z-index:2"><span class="mmc-tl-badge" aria-label="${esc(camName)}">${objIconSvg('timelapse', 12)}<span class="mmc-tl-name">${esc(camName)}</span></span></div>
       </div>
     </article>`;
 }

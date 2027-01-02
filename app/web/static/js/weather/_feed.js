@@ -120,7 +120,7 @@ export function sightingCardHTML(s, idx, isActive) {
             <svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
           </span>
           <div class="ws-card-cluster">
-            <span class="mmc-tl-badge ws-type-badge" style="border-color:${color}b3;color:${color}"><span class="ws-card-badge-icon">${meta.icon}</span>${esc(displayLabel)}</span>
+            <span class="mmc-tl-badge ws-type-badge" style="border-color:${color}b3;color:${color}" aria-label="${esc(displayLabel)}"><span class="ws-card-badge-icon">${meta.icon}</span><span class="mmc-tl-name">${esc(displayLabel)}</span></span>
             ${scoreChip}
           </div>
           <div class="ws-card-stack ws-card-stack--l">

@@ -10,7 +10,7 @@ bright pixels that are clearly yellow, orange, red or pink. The sky alone
 would not do: both cameras expose for the garden, so most skies are plain
 white, and the golden hour shows on trees and grass instead.
 
-Checked against 124 mornings and evenings of both cameras (September to
+Checked against 120 mornings and evenings of both cameras (September to
 January), judged by eye first. Three things that could have fooled it do
 not: autumn leaves and dry winter grass measure 0.0 at noon, lamps only
 light up frames that are too dark to count, and a smeared frame gives

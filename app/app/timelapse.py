@@ -10,6 +10,7 @@ from pathlib import Path
 
 import cv2
 
+from .media_encode import part_path
 from .timelapse_frames import frames_for_day_stamped
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ class TimelapseBuilder:
         w, h = ref_size
         out_w, out_h = self._scale_dims(w, h)
         frame_dur = 1.0 / fps
+        part = part_path(out_path)
 
         concat_fd, concat_path = tempfile.mkstemp(suffix=".txt")
         try:
@@ -137,7 +139,9 @@ class TimelapseBuilder:
                 "+faststart",  # progressive download / iOS
                 "-pix_fmt",
                 "yuv420p",  # required for broad iOS/Android compat
-                str(out_path),
+                "-f",
+                "mp4",
+                str(part),
             ]
             result = subprocess.run(cmd, capture_output=True, timeout=180)
             # 50 KB floor — empirically the smallest VALID H.264 mp4 we
@@ -146,22 +150,23 @@ class TimelapseBuilder:
             # (just the moov atom + sps/pps headers). 50 KB is the
             # safest threshold that catches the failure mode without
             # rejecting any legitimate output.
-            ok_size = out_path.exists() and out_path.stat().st_size >= 50_000
-            if result.returncode == 0 and ok_size:
+            size = part.stat().st_size if part.exists() else 0
+            if result.returncode == 0 and size >= 50_000:
+                os.replace(part, out_path)
                 log.debug(
                     "[timelapse] ffmpeg encoded %s (%d frames → H.264 %dx%d, %d bytes)",
                     out_path.name,
                     len(valid_paths),
                     out_w,
                     out_h,
-                    out_path.stat().st_size,
+                    size,
                 )
                 return str(out_path)
-            if result.returncode == 0 and out_path.exists() and not ok_size:
+            if result.returncode == 0:
                 log.warning(
                     "[timelapse] ffmpeg wrote %s but file is %d B < 50 KB · treating as failure",
                     out_path.name,
-                    out_path.stat().st_size,
+                    size,
                 )
             if result.returncode != 0:
                 log.warning(
@@ -172,8 +177,9 @@ class TimelapseBuilder:
         except Exception as e:
             log.warning("[timelapse] ffmpeg exception for %s: %s", out_path.name, e)
         finally:
-            with contextlib.suppress(Exception):
-                os.unlink(concat_path)
+            for leftover in (concat_path, part):
+                with contextlib.suppress(OSError):
+                    os.unlink(leftover)
         return None
 
     @staticmethod
@@ -299,6 +305,9 @@ class TimelapseBuilder:
             writer = cv2.VideoWriter(
                 str(out_path), cv2.VideoWriter_fourcc(*"DIVX"), fps, (out_w, out_h)
             )
+        # An earlier film under the same name survives a failed ffmpeg run,
+        # so "the file is there" alone does not mean THIS build wrote it.
+        opened = writer.isOpened()
         for img_path in valid_paths:
             img = cv2.imread(str(img_path))
             if img is None:
@@ -313,13 +322,15 @@ class TimelapseBuilder:
         # so 50 KB is well below any legitimate output and still
         # catches the zero-content writer failure mode.
         if out_path.exists() and out_path.stat().st_size >= 50_000:
-            return str(out_path)
+            return str(out_path) if opened else None
         if out_path.exists():
             log.warning(
                 "[timelapse] opencv wrote %s but file is %d B < 50 KB · treating as failure",
                 out_path.name,
                 out_path.stat().st_size,
             )
+            with contextlib.suppress(OSError):
+                out_path.unlink()
         return None
 
     def _write_thumbnail(self, img_path: Path, out_path: Path) -> None:

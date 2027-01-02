@@ -17,6 +17,7 @@ from pathlib import Path
 
 import requests
 
+from ..media_encode import part_path
 from ._consts import (
     EVENT_ICON_HEX,
     EVENT_LABEL_DE,
@@ -261,6 +262,7 @@ class RecapsMixin:
         if len(valid) < 2:
             return 0
         # Build a concat-demuxer file list.
+        part = part_path(out_path)
         list_file = out_path.with_suffix(".txt")
         list_file.write_text(
             "\n".join(f"file '{str(p).replace(chr(39), chr(92) + chr(39))}'" for p in valid),
@@ -286,11 +288,12 @@ class RecapsMixin:
             "-an",
             "-movflags",
             "+faststart",
-            str(out_path),
+            "-f",
+            "mp4",
+            str(part),
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=300)
-            list_file.unlink(missing_ok=True)
             if proc.returncode != 0:
                 log.warning(
                     "[weather] ffmpeg concat rc=%s stderr=%s",
@@ -302,21 +305,27 @@ class RecapsMixin:
             try:
                 import cv2
 
-                cap = cv2.VideoCapture(str(out_path))
+                cap = cv2.VideoCapture(str(part))
                 try:
                     fc = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
                     fps = float(cap.get(cv2.CAP_PROP_FPS)) or 15.0
                 finally:
                     cap.release()
-                return int(fc / fps) if fc > 0 and fps > 0 else 0
+                duration = int(fc / fps) if fc > 0 and fps > 0 else 0
             except Exception:
                 return 0
+            if duration:
+                os.replace(part, out_path)
+            return duration
         except subprocess.TimeoutExpired:
             log.warning("[weather] ffmpeg concat timeout — killed")
             return 0
         except Exception as e:
             log.warning("[weather] ffmpeg concat error: %s", e)
             return 0
+        finally:
+            list_file.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
 
     def _maybe_push_recap(self, manifest: dict, mp4_path: Path):
         try:

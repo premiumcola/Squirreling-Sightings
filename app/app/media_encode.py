@@ -25,12 +25,33 @@ instead of a coincidence two files have to keep re-discovering.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 log = logging.getLogger("app.media_encode")
+
+#: Suffix of an mp4 that ffmpeg is still writing. Behind the extension on
+#: purpose: every lister, scanner and sweep globs ``*.mp4``, so an
+#: unfinished file is invisible to all of them. ffmpeg cannot infer the
+#: container from it, hence the explicit ``-f mp4`` next to each use.
+PART_SUFFIX = ".part"
+
+
+def part_path(out_path: Path) -> Path:
+    """Where the encode of ``out_path`` is written until it has succeeded.
+
+    ffmpeg creates its output file before it encodes the first frame. Given
+    the final name, a failed start left a 0-byte mp4 there and a timeout a
+    48-byte one (measured with ffmpeg 5.1.9), and nothing ever removed
+    them: 560 such files had piled up under ``weather/``. Same directory,
+    so publishing is one atomic ``os.replace``.
+    """
+    return out_path.with_name(out_path.name + PART_SUFFIX)
+
 
 # ── Audio parameters, pinned once for every producer of a clip segment ──
 #
@@ -173,7 +194,7 @@ def build_jpeg_frames_cmd(
     if silent_audio:
         # -shortest: anullsrc never ends on its own, the JPEG pipe does.
         cmd += [*AAC_OUTPUT_ARGS, "-shortest"]
-    cmd += ["-movflags", "+faststart", str(out_path)]
+    cmd += ["-movflags", "+faststart", "-f", "mp4", str(out_path)]
     return cmd
 
 
@@ -193,7 +214,8 @@ def encode_jpeg_frames_to_mp4(
     ffmpeg in list order at a constant ``fps``, real gaps between captures
     are not reproduced. Returns False on any failure (missing ffmpeg, spawn
     error, non-zero exit, or a missing/undersized result) so the caller can
-    fall back to whatever it had before calling this.
+    fall back to whatever it had before calling this. ``out_path`` appears
+    only on success — see :func:`part_path`.
 
     ``silent_audio=True`` gives the result a silent AAC track — see
     ``build_jpeg_frames_cmd``. Default False keeps every existing caller's
@@ -204,7 +226,8 @@ def encode_jpeg_frames_to_mp4(
     if not shutil.which("ffmpeg"):
         log.warning("%s ffmpeg unavailable — cannot encode jpeg-frame clip", log_tag)
         return False
-    cmd = build_jpeg_frames_cmd(out_path, fps, crf=crf, preset=preset, silent_audio=silent_audio)
+    part = part_path(out_path)
+    cmd = build_jpeg_frames_cmd(part, fps, crf=crf, preset=preset, silent_audio=silent_audio)
     # The whole pre-roll is a handful of stills (a few seconds at a few
     # fps), so building the stdin payload in memory first and handing it
     # to run()'s own communicate() is both simpler and safe — unlike a
@@ -217,18 +240,24 @@ def encode_jpeg_frames_to_mp4(
     stdin_bytes = b"".join(jpg for _ts, jpg in frames)
     try:
         r = subprocess.run(cmd, input=stdin_bytes, capture_output=True, timeout=30)
+        size = part.stat().st_size if part.exists() else 0
+        if r.returncode != 0 or size <= 1024:
+            log.warning(
+                "%s ffmpeg rc=%s, %d bytes, stderr=%s",
+                log_tag,
+                r.returncode,
+                size,
+                (r.stderr or b"").decode("utf-8", "replace")[-300:],
+            )
+            return False
+        os.replace(part, out_path)
+        return True
     except subprocess.TimeoutExpired:
         log.warning("%s ffmpeg timeout — killed", log_tag)
         return False
     except Exception as e:
         log.warning("%s ffmpeg pipe error: %s", log_tag, e)
         return False
-    if r.returncode != 0:
-        log.warning(
-            "%s ffmpeg rc=%s stderr=%s",
-            log_tag,
-            r.returncode,
-            (r.stderr or b"").decode("utf-8", "replace")[-300:],
-        )
-        return False
-    return out_path.exists() and out_path.stat().st_size > 1024
+    finally:
+        with contextlib.suppress(OSError):
+            part.unlink()

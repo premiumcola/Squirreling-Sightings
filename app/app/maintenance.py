@@ -136,6 +136,12 @@ def _sweep_camera_timelapses(log) -> None:
         log.info("[timelapse] %d Timelapse-Dateien in den Papierkorb verschoben", retired)
 
 
+def _sweep_broken_videos(_log) -> None:
+    from .broken_media import sweep_broken_videos
+
+    sweep_broken_videos(app_state.storage_root)
+
+
 def _sweep_trash(log) -> None:
     """trash.cleanup_expired() shipped with the docstring "wire into the
     existing daily maintenance cron in a follow-up commit" — that commit
@@ -340,7 +346,7 @@ def _run_daily_cleanup(first_run: bool = False):
     if not auto_cleanup_enabled():
         log.info("[storage] autoclean deaktiviert (storage.auto_cleanup_enabled) — übersprungen")
     else:
-        for sweep in (_sweep_motion_clips, _sweep_camera_timelapses):
+        for sweep in (_sweep_motion_clips, _sweep_camera_timelapses, _sweep_broken_videos):
             try:
                 sweep(log)
             except Exception as e:

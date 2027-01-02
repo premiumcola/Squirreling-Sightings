@@ -191,7 +191,8 @@ def _video_findings(storage_root: Path, index: CameraIndex) -> list:
             "defekte_videos",
             "Keine echten Videos",
             "Datei ist leer, abgeschnitten oder kein MP4-Container — nicht abspielbar. "
-            "Geprüft wird der Container-Header, nicht jedes Einzelbild.",
+            "Geprüft wird der Container-Header, nicht jedes Einzelbild. Leere und "
+            "abgebrochene Dateien ohne Eintrag entfernt der tägliche Wartungslauf.",
             defekt,
         ),
         _finding(
@@ -337,8 +338,8 @@ def _unclaimed_section(unclaimed: list) -> list:
 
 #: Trees outside ``motion_detection/`` and who, if anyone, sweeps them.
 _UNSWEPT_TREES = (
-    ("timelapse", "nur manuell (Timelapse löschen)"),
-    ("weather", "nur manuell (Wetter-Sichtung löschen)"),
+    ("timelapse", "nachts, sobald eine Frist gesetzt ist"),
+    ("weather", "nachts nach den Wetter-Fristen"),
     ("adhoc_clips", None),
     ("timelapse_frames", "Encode-Schleife nach dem Rendern"),
 )
